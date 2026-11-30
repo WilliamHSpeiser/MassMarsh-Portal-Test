@@ -201,7 +201,7 @@
     var an = button('Analyze / Download →', showCreatorAnalysis); an.style.width = '180px'; an.style.fontWeight = 'bold'; ui.colour.appendChild(an);
     [ui.palSel, ui.invert, ui.p1090].forEach(function (c) { c.addEventListener('change', function () { C.palette = parseInt(ui.palSel.value, 10); C.invert = ui.invert.checked; C.p1090 = ui.p1090.checked; renderCreatorRaster(); }); });
     thin();
-    add(button('← Back to Satellite Selection', function () { MM.removeToolLayer('custom'); C.grid = null; showSettings('creator'); }));
+    add(button('← Back to Satellite Selection', function () { MM.removeToolLayer('custom'); C.grid = null; C.georaster4326 = null; showSettings('creator'); }));
     MM.backButton(MM.showLanding);
     if (C.grid) { renderCreatorRaster(); setStatus(ui.status, 'Raster Generated!', '#2e7d32'); }
   }
@@ -212,7 +212,7 @@
     C.start = s; C.end = e; C.stat = ui.stat.value; C.palette = parseInt(ui.palSel.value, 10); C.invert = ui.invert.checked; C.p1090 = ui.p1090.checked;
     if (!(C.palette >= 0) || (C.grid === null && !ui.colour.style.display)) C.palette = defaultPalette();
     if (C.grid === null) { C.palette = defaultPalette(); ui.palSel.value = String(C.palette); }
-    setStatus(ui.status, 'Generating Raster, Please Hold...', '#c00'); ui.colour.style.display = 'none'; MM.removeToolLayer('custom'); C.grid = null; C.blob = null;
+    setStatus(ui.status, 'Generating Raster, Please Hold...', '#c00'); ui.colour.style.display = 'none'; MM.removeToolLayer('custom'); C.grid = null; C.blob = null; C.georaster4326 = null;
     var req = ++R.reqId;
     MM.cubeReady().then(function () {
       if (!MM.cubeAvailable()) throw new Error('the pixel-series cube is not reachable on the MassMarsh servers');
@@ -251,10 +251,20 @@
   }
   function updateVis() { var C = R.creator; var m = Math.max(Math.abs(C.p10), Math.abs(C.p90)) * (C.p1090 ? 1 : 1.5); C.vis = [-m, m]; }
   function activePalette() { var C = R.creator; var pal = CREATOR_PALETTES[C.palette][1].slice(); if (C.invert) pal.reverse(); return pal; }
+  function georaster4326() {                                  // the current grid resampled to lon/lat, cached per grid object: a newly generated raster never reuses an older resample
+    var C = R.creator; if (!C.grid) return null;
+    if (!C.georaster4326 || C.georaster4326.source !== C.grid) { C.georaster4326 = resampleTo4326(C.grid); C.georaster4326.source = C.grid; }
+    return C.georaster4326;
+  }
+  function creatorMeta() {                                    // written into the GeoTIFF (GDAL_METADATA) so a downloaded file says what it is
+    var C = R.creator;
+    return { satellite: S.opts.satellite, index: S.opts.index, statistic: C.stat, date_range: C.start + ' to ' + C.end,
+             units: C.stat === 'Count' ? 'scenes' : C.stat === 'Time Series Slope' ? S.opts.index + ' per year' : S.opts.index,
+             source: 'MassMarsh viewer Raster Creator (massmarshviewer.com), generated ' + new Date().toISOString().slice(0, 10) + '; nodata -9999 outside the selected area' };
+  }
   function renderCreatorRaster() {
     var C = R.creator; if (!C.grid) return; updateVis(); var pal = activePalette(); var mn = C.vis[0], mx = C.vis[1];
-    if (!C.georaster4326) C.georaster4326 = resampleTo4326(C.grid);
-    var g = C.georaster4326;
+    var g = georaster4326();
     MM.removeToolLayer('custom');
     MM.addToolLayer('custom', new GeoRasterLayer({ georaster: g, opacity: ui.opacity ? parseFloat(ui.opacity.value) : 1, resolution: 256, mask: S.selection.maskGeometry, mask_strategy: 'outside', pixelValuesToColorFn: function (px) { var v = px[0]; if (v === null || v === undefined || !isFinite(v) || v === g.noDataValue) return null; return MM.rampColor(v, pal, mn, mx); } }));
     swatchLegend(ui.legend, pal, mn, mx);
@@ -298,8 +308,8 @@
     add(el('div', 'pv-h', 'Download Raster:'));
     var dl = add(button('Generate Download Link →', function () {
       ui.dlInfo.innerHTML = ''; ui.dlInfo.appendChild(el('div', 'pv-grey', 'Generating download link...'));
-      setTimeout(function () { try { var blob = geotiffBlob(C.georaster4326 || resampleTo4326(C.grid)); var url = URL.createObjectURL(blob); ui.dlInfo.innerHTML = ''; ui.dlInfo.appendChild(el('div', 'pv-small', 'Click to download:'));
-        var a = el('a', 'dl', 'Download GeoTIFF'); a.href = url; a.download = 'custom_raster_' + C.stat.replace(/ /g, '_') + '.tif'; ui.dlInfo.appendChild(a); ui.dlInfo.appendChild(el('div', 'pv-note', '(NoData = -9999 outside polygon)')); }
+      setTimeout(function () { try { var blob = geotiffBlob(georaster4326(), creatorMeta()); var url = URL.createObjectURL(blob); ui.dlInfo.innerHTML = ''; ui.dlInfo.appendChild(el('div', 'pv-small', 'Click to download:'));
+        var a = el('a', 'dl', 'Download GeoTIFF'); a.href = url; a.download = 'custom_raster_' + S.opts.satellite + '_' + S.opts.index + '_' + C.stat.replace(/ /g, '_') + '_' + C.start + '_to_' + C.end + '.tif'; ui.dlInfo.appendChild(a); ui.dlInfo.appendChild(el('div', 'pv-note', '(NoData = -9999 outside polygon; satellite, index, statistic and date range are in the file name and the GeoTIFF metadata)')); }
         catch (e) { ui.dlInfo.innerHTML = ''; ui.dlInfo.appendChild(el('div', 'pv-err', 'Error generating download link.')); } }, 20);
     })); dl.style.width = '180px';
     ui.dlInfo = add(el('div'));
@@ -334,20 +344,25 @@
     MM.meanSeries(px.byBlock, S.opts.index).then(function (res) { if (req !== R.reqId) return; R.loading = false; ui.info.innerHTML = ''; ui.info.appendChild(el('div', 'pv-h lg', 'Region Information')); ui.info.appendChild(el('div', 'pv-small', px.count + ' marsh pixels')); creatorChart(rangePts(res.pts), 'region'); })
       .catch(function () { if (req !== R.reqId) return; R.loading = false; ui.chart.appendChild(el('div', 'pv-err', 'No data available for this region.')); });
   }
-  // minimal GeoTIFF writer: single band float32, uncompressed, EPSG:4326, GDAL_NODATA tag
-  function geotiffBlob(g) {
+  // minimal GeoTIFF writer: single band float32, uncompressed, EPSG:4326, GDAL_NODATA tag; meta (name -> text) is written as a GDAL_METADATA tag
+  function geotiffBlob(g, meta) {
     var W = g.width, H = g.height; var n = W * H; var dataBytes = n * 4;
     var tags = []; function tag(id, type, count, value) { tags.push({ id: id, type: type, count: count, value: value }); }
     var geoKeys = [1, 1, 0, 4, 1024, 0, 1, 2, 1025, 0, 1, 1, 2048, 0, 1, 4326, 2054, 0, 1, 9102];   // Geographic, PixelIsArea, GCS WGS84, degrees
     var nodata = '-9999\u0000';
+    var xml = null;
+    if (meta) { var esc = function (v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }; xml = '<GDALMetadata>\n' + Object.keys(meta).map(function (k) { return '  <Item name="' + esc(k) + '">' + esc(meta[k]) + '</Item>\n'; }).join('') + '</GDALMetadata>\u0000'; }
     // layout: header(8) + IFD + extra data + pixel data
-    var entries = 15; var ifdSize = 2 + entries * 12 + 4; var extraStart = 8 + ifdSize; var extra = []; var extraOff = extraStart;
+    var entries = 15 + (xml ? 1 : 0); var ifdSize = 2 + entries * 12 + 4; var extraStart = 8 + ifdSize; var extra = []; var extraOff = extraStart;
     function putExtra(bytes) { var off = extraOff; extra.push(bytes); extraOff += bytes.length; if (extraOff % 2) { extra.push(new Uint8Array(1)); extraOff++; } return off; }
     var scale = new Float64Array([g.pixelWidth, g.pixelHeight, 0]); var tie = new Float64Array([0, 0, 0, g.xmin, g.ymax, 0]); var gk = new Uint16Array(geoKeys);
     var offScale = putExtra(new Uint8Array(scale.buffer)), offTie = putExtra(new Uint8Array(tie.buffer)), offGk = putExtra(new Uint8Array(gk.buffer)), offNd = putExtra(new TextEncoder().encode(nodata));
+    var xmlBytes = xml ? new TextEncoder().encode(xml) : null, offXml = xmlBytes ? putExtra(xmlBytes) : 0;
+    while (extraOff % 4) { extra.push(new Uint8Array(1)); extraOff++; }   // the float32 pixel block must start on a 4-byte boundary (Float32Array view below)
     var dataOff = extraOff;
     tag(256, 4, 1, W); tag(257, 4, 1, H); tag(258, 3, 1, 32); tag(259, 3, 1, 1); tag(262, 3, 1, 1); tag(273, 4, 1, dataOff); tag(277, 3, 1, 1); tag(278, 4, 1, H); tag(279, 4, 1, dataBytes); tag(284, 3, 1, 1); tag(339, 3, 1, 3);
     tag(33550, 12, 3, offScale); tag(33922, 12, 6, offTie); tag(34735, 3, geoKeys.length, offGk); tag(42113, 2, nodata.length, offNd);
+    if (xmlBytes) tag(42112, 2, xmlBytes.length, offXml);
     tags.sort(function (a, b) { return a.id - b.id; });
     var buf = new ArrayBuffer(dataOff + dataBytes); var dv = new DataView(buf); var u8 = new Uint8Array(buf);
     dv.setUint16(0, 0x4949, true); dv.setUint16(2, 42, true); dv.setUint32(4, 8, true); dv.setUint16(8, entries, true);

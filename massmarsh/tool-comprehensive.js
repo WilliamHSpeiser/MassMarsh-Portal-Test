@@ -290,7 +290,9 @@
         var W = c1 - c0 + 1, H = r1 - r0 + 1; var rows = new Array(H);
         for (var r = 0; r < H; r++) { var row = new Float32Array(W); row.fill(ND); for (var c = 0; c < W; c++) { var v = g.values[0][r0 + r][c0 + c]; var lon = g.xmin + (c0 + c + 0.5) * g.pixelWidth, lat = g.ymax - (r0 + r + 0.5) * g.pixelHeight; if (v !== null && isFinite(v) && v !== g.noDataValue && MM.inSelection(lon, lat)) row[c] = v; } rows[r] = row; }
         var out = { width: W, height: H, xmin: g.xmin + c0 * g.pixelWidth, ymax: g.ymax - r0 * g.pixelHeight, pixelWidth: g.pixelWidth, pixelHeight: g.pixelHeight, values: [rows] };
-        var url = URL.createObjectURL(MM.geotiffBlob(out)); ui.exportInfo.innerHTML = ''; var a = el('a', 'dl', 'Download GeoTIFF'); a.href = url; a.download = S.opts.satellite + '_' + S.opts.index + '_slope.tif'; ui.exportInfo.appendChild(a);
+        var meta = { satellite: S.opts.satellite, index: S.opts.index, statistic: 'Time series slope (least-squares trend over all scenes)', units: S.opts.index + ' per year',
+                     source: 'MassMarsh viewer Comprehensive Viewer (massmarshviewer.com), pre-computed slope raster downloaded ' + new Date().toISOString().slice(0, 10) + '; nodata -9999 outside the selected area' };
+        var url = URL.createObjectURL(MM.geotiffBlob(out, meta)); ui.exportInfo.innerHTML = ''; var a = el('a', 'dl', 'Download GeoTIFF'); a.href = url; a.download = S.opts.satellite + '_' + S.opts.index + '_slope.tif'; ui.exportInfo.appendChild(a);
       } catch (e) { ui.exportInfo.innerHTML = ''; ui.exportInfo.appendChild(el('div', 'pv-err', 'Error: ' + e.message)); }
     }, 20);
   }
