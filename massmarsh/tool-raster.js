@@ -19,7 +19,7 @@
   var STATS = ['Time Series Slope', 'Mean', 'Median', 'Standard Deviation', 'Count'];
   var MAX_REGION_BLOCKS = 150;
   var R = { georaster: null, rasterKey: null, stretch: [-0.02, 0.02], panel: null, loading: false, reqId: 0,
-    creator: { start: '2020-01-01', end: MM.todayStr(), stat: 'Time Series Slope', grid: null, georaster: null, vis: null, palette: 0, invert: false, p1090: false, blob: null } };
+    creator: { start: '2020-01-01', end: MM.todayStr(), stat: 'Time Series Slope', season: 'all', grid: null, georaster: null, vis: null, palette: 0, invert: false, p1090: false, blob: null } };
   var ui = {};
 
   // ---------- step 2 / 3 ----------
@@ -187,6 +187,9 @@
     var d1 = thin(); d1.style.background = '#ddd';
     add(el('div', 'pv-h', 'Statistic:'));
     ui.stat = add(MM.select(STATS, C.stat, '180px'));
+    add(el('div', 'pv-h', 'Scenes:'));                       // seasonal subset, as in the Pool Viewer: the seasonal swing of an index can decide the sign of a slope over a short date range
+    ui.season = add(MM.select([[MM.SEASONS.all.label, 'all'], [MM.SEASONS.summer.label, 'summer']], C.season, '180px'));
+    add(el('div', 'pv-note', 'Summer only removes the seasonal swing of the index, which can set the sign of a slope over a short date range.'));
     thin().style.background = '#ddd';
     var gen = add(button('Generate Raster →', generateRaster)); gen.style.width = '180px'; gen.style.fontWeight = 'bold';
     ui.status = add(el('div'));
@@ -209,7 +212,7 @@
   function generateRaster() {
     var C = R.creator; var s = ui.start.value.trim(), e = ui.end.value.trim();
     if (isNaN(parseDay(s)) || isNaN(parseDay(e))) { setStatus(ui.status, 'Please enter valid dates in YYYY-MM-DD format.', '#c00'); return; }
-    C.start = s; C.end = e; C.stat = ui.stat.value; C.palette = parseInt(ui.palSel.value, 10); C.invert = ui.invert.checked; C.p1090 = ui.p1090.checked;
+    C.start = s; C.end = e; C.stat = ui.stat.value; C.season = ui.season ? ui.season.value : 'all'; C.palette = parseInt(ui.palSel.value, 10); C.invert = ui.invert.checked; C.p1090 = ui.p1090.checked;
     if (!(C.palette >= 0) || (C.grid === null && !ui.colour.style.display)) C.palette = defaultPalette();
     if (C.grid === null) { C.palette = defaultPalette(); ui.palSel.value = String(C.palette); }
     setStatus(ui.status, 'Generating Raster, Please Hold...', '#c00'); ui.colour.style.display = 'none'; MM.removeToolLayer('custom'); C.grid = null; C.blob = null; C.georaster4326 = null;
@@ -223,7 +226,7 @@
       var mb = (keys.length * 0.11).toFixed(0);
       function one(k) { return MM.loadBlock(k).then(function (hdr) {
         var bi = MM.bandIndex(hdr, S.opts.index); if (bi < 0) return;
-        var inRange = []; for (var sidx = 0; sidx < hdr.nsc; sidx++) { var ms = MM.EPOCH_MS + hdr.days[sidx] * MM.DAY_MS; if (ms >= t0 && ms < t1) inRange.push(sidx); }
+        var inRange = []; for (var sidx = 0; sidx < hdr.nsc; sidx++) { var ms = MM.EPOCH_MS + hdr.days[sidx] * MM.DAY_MS; if (ms < t0 || ms >= t1) continue; if (C.season === 'summer') { var mo = new Date(ms).getUTCMonth() + 1; if (mo < 6 || mo > 8) continue; } inRange.push(sidx); }
         px.byBlock[k].forEach(function (p) {
           var pi = hdr.lookup[MM.pkey(p.row, p.col)]; if (pi === undefined) return; var base = (bi * hdr.npix + pi) * hdr.nsc; var xs = [], ys = [];
           for (var j = 0; j < inRange.length; j++) { var v = hdr.data[base + inRange[j]]; if (v === hdr.nodata) continue; ys.push(v / hdr.scale); xs.push((MM.EPOCH_MS + hdr.days[inRange[j]] * MM.DAY_MS - MM.EPOCH_MS) / MM.YEAR_MS - startYears); }
@@ -258,7 +261,7 @@
   }
   function creatorMeta() {                                    // written into the GeoTIFF (GDAL_METADATA) so a downloaded file says what it is
     var C = R.creator;
-    return { satellite: S.opts.satellite, index: S.opts.index, statistic: C.stat, date_range: C.start + ' to ' + C.end,
+    return { satellite: S.opts.satellite, index: S.opts.index, statistic: C.stat, date_range: C.start + ' to ' + C.end, scenes: C.season === 'summer' ? 'summer scenes (June-August) only' : 'all scenes',
              units: C.stat === 'Count' ? 'scenes' : C.stat === 'Time Series Slope' ? S.opts.index + ' per year' : S.opts.index,
              source: 'MassMarsh viewer Raster Creator (massmarshviewer.com), generated ' + new Date().toISOString().slice(0, 10) + '; nodata -9999 outside the selected area' };
   }
@@ -292,7 +295,7 @@
   function showCreatorAnalysis() {
     ui = {}; var C = R.creator; MM.stopDraw(); R.reqId++; R.loading = false;
     creatorHeader('Raster Creator - Analyze Mode'); MM.addSwitcher('raster_creator');
-    add(el('div', 'pv-small', 'Date Range: ' + C.start + ' to ' + C.end)); add(el('div', 'pv-small', 'Statistic: ' + C.stat)); add(el('div', 'pv-small', 'Stretch: ' + C.vis[0].toFixed(4) + ' to ' + C.vis[1].toFixed(4)));
+    add(el('div', 'pv-small', 'Date Range: ' + C.start + ' to ' + C.end)); add(el('div', 'pv-small', 'Scenes: ' + (C.season === 'summer' ? MM.SEASONS.summer.label : MM.SEASONS.all.label))); add(el('div', 'pv-small', 'Statistic: ' + C.stat)); add(el('div', 'pv-small', 'Stretch: ' + C.vis[0].toFixed(4) + ' to ' + C.vis[1].toFixed(4)));
     thin('navy');
     ui.opacity = MM.mapOpacity([{ onInput: function (v) { if (MM.layers.tool.custom) MM.layers.tool.custom.setOpacity(v); } }], 'Layer Transparency');
     add(el('div', 'pv-prompt', 'Click within the marsh to see time series'));
@@ -309,7 +312,7 @@
     var dl = add(button('Generate Download Link →', function () {
       ui.dlInfo.innerHTML = ''; ui.dlInfo.appendChild(el('div', 'pv-grey', 'Generating download link...'));
       setTimeout(function () { try { var blob = geotiffBlob(georaster4326(), creatorMeta()); var url = URL.createObjectURL(blob); ui.dlInfo.innerHTML = ''; ui.dlInfo.appendChild(el('div', 'pv-small', 'Click to download:'));
-        var a = el('a', 'dl', 'Download GeoTIFF'); a.href = url; a.download = 'custom_raster_' + S.opts.satellite + '_' + S.opts.index + '_' + C.stat.replace(/ /g, '_') + '_' + C.start + '_to_' + C.end + '.tif'; ui.dlInfo.appendChild(a); ui.dlInfo.appendChild(el('div', 'pv-note', '(NoData = -9999 outside polygon; satellite, index, statistic and date range are in the file name and the GeoTIFF metadata)')); }
+        var a = el('a', 'dl', 'Download GeoTIFF'); a.href = url; a.download = 'custom_raster_' + S.opts.satellite + '_' + S.opts.index + '_' + C.stat.replace(/ /g, '_') + '_' + C.start + '_to_' + C.end + (C.season === 'summer' ? '_summer' : '') + '.tif'; ui.dlInfo.appendChild(a); ui.dlInfo.appendChild(el('div', 'pv-note', '(NoData = -9999 outside polygon; satellite, index, statistic and date range are in the file name and the GeoTIFF metadata)')); }
         catch (e) { ui.dlInfo.innerHTML = ''; ui.dlInfo.appendChild(el('div', 'pv-err', 'Error generating download link.')); } }, 20);
     })); dl.style.width = '180px';
     ui.dlInfo = add(el('div'));
@@ -319,11 +322,11 @@
     if (!MM.layers.tool.custom) renderCreatorRaster();
     MM.setClickHandler(function (e) { if (!MM.inSelection(e.latlng.lng, e.latlng.lat)) return; creatorPoint(e.latlng); });
   }
-  function rangePts(pts) { var C = R.creator; var t0 = parseDay(C.start), t1 = parseDay(C.end); return pts.filter(function (p) { return p.ms >= t0 && p.ms < t1; }); }
+  function rangePts(pts) { var C = R.creator; var t0 = parseDay(C.start), t1 = parseDay(C.end); return MM.seasonFilterKey(pts.filter(function (p) { return p.ms >= t0 && p.ms < t1; }), C.season); }
   function creatorChart(pts, label) {
     var C = R.creator; ui.chart.innerHTML = ''; if (!pts.length) { ui.chart.appendChild(el('div', 'pv-err', label === 'region' ? 'No valid data points for this region.' : 'No valid data points at this location.')); return; }
     var ds = [MM.scatterDs(pts, '#2196F3', 'Series', 3)]; var tr = MM.trendDataset(pts, 'rgba(230,57,70,0.7)', '_trend', 2); if (tr) ds.push(tr);
-    MM.drawChart(ui.chart, S.opts.index + ' Time Series (' + C.start + ' to ' + C.end + ')', ds, 250, 'none');
+    MM.drawChart(ui.chart, S.opts.index + ' Time Series (' + C.start + ' to ' + C.end + (C.season === 'summer' ? ', summer scenes' : '') + ')', ds, 250, 'none');
     ui.info.appendChild(el('div', 'pv-small', 'Time series loaded: ' + pts.length + ' observations'));
   }
   function creatorPoint(latlng) {
