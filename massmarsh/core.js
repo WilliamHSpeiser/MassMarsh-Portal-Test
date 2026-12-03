@@ -1051,7 +1051,10 @@ window.MM = (function () {
     return v;
   }
   // two labelled stills of a feature for the reports: the oldest colour image from 1990 on (left) and the newest (right), the same
-  // choice the live view makes; same box, cyan outline; resolves to null when the archives do not cover the spot twice
+  // choice the live view makes; same box, cyan outline; resolves to null when the archives do not cover the spot twice.
+  // With o.single = <catalog key> one still instead: that image where it covers the spot, else the newest colour image
+  // (imageryStill wraps this with the 2025 MassGIS 11 cm imagery, what the report cards show since 2026-12-03).
+  function imageryStill(geometry, o) { o = o || {}; var p = {}; Object.keys(o).forEach(function (k) { p[k] = o[k]; }); p.single = o.prefer || 'MassGIS_2025_TC'; return imageryPair(geometry, p); }
   function imageryPair(geometry, o) {
     o = o || {}; if (typeof pmtiles === 'undefined') return Promise.resolve(null);
     var fb = featureBbox({ geometry: geometry }); var u0 = toUtm(fb[0], fb[1]), u1 = toUtm(fb[2], fb[3]); var pad = o.pad || 30;
@@ -1060,8 +1063,9 @@ window.MM = (function () {
     function isRgb(im) { return !/_BW\b/i.test(im.key || '') && !/^(AutoGeoreferencer|NHAP)$/.test(im.source || ''); }
     return imageryCatalog().then(function (cat) {
       var imgs = (cat.images || []).filter(function (im) { return im.footprint && coversBox(im, b); }).sort(function (p, q) { return catYear(p) - catYear(q); });
-      var since90 = imgs.filter(function (im) { return catYear(im) >= 1990; }); var sel = [since90.filter(isRgb)[0] || since90[0] || imgs[0], imgs.length ? imgs[imgs.length - 1] : null];
-      if (!sel[0] || !sel[1] || sel[0].key === sel[1].key) return null;
+      var since90 = imgs.filter(function (im) { return catYear(im) >= 1990; }); var sel;
+      if (o.single) { var rgb = since90.filter(isRgb); sel = [imgs.filter(function (im) { return im.key === o.single; })[0] || rgb[rgb.length - 1] || since90[since90.length - 1] || imgs[imgs.length - 1] || null]; if (!sel[0]) return null; }
+      else { sel = [since90.filter(isRgb)[0] || since90[0] || imgs[0], imgs.length ? imgs[imgs.length - 1] : null]; if (!sel[0] || !sel[1] || sel[0].key === sel[1].key) return null; }
       var Z = 18, X0 = lon2x(b[0], Z), X1 = lon2x(b[2], Z), Y0 = lat2y(b[3], Z), Y1 = lat2y(b[1], Z); var closed = /Polygon$/.test(geometry.type);
       var paths = closed ? ringsOf(geometry).reduce(function (a, poly) { return a.concat(poly); }, []) : (geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiLineString' ? geometry.coordinates : []);
       paths = paths.map(function (ring) { return ring.map(function (q) { return [(lon2x(q[0], Z) - X0) / (X1 - X0), (lat2y(q[1], Z) - Y0) / (Y1 - Y0)]; }); });
@@ -1075,7 +1079,7 @@ window.MM = (function () {
           return { dataUrl: cv.toDataURL('image/png'), label: im.year + ' ' + (SRC_LABEL[im.source] || im.source) + (im.type ? ' (' + im.type + ')' : '') + (im.gsd_m ? ', ' + (im.gsd_m >= 1 ? im.gsd_m.toFixed(1) + ' m' : Math.round(im.gsd_m * 100) + ' cm') : ''), year: im.year, source: im.source };
         });
       }
-      return Promise.all([still(sel[0]), still(sel[1])]).then(function (r) { return { left: r[0], right: r[1], wM: Math.round(wM), hM: Math.round(hM) }; });
+      return Promise.all(sel.map(still)).then(function (r) { return o.single ? { single: r[0], wM: Math.round(wM), hM: Math.round(hM) } : { left: r[0], right: r[1], wM: Math.round(wM), hM: Math.round(hM) }; });
     }).catch(function () { return null; });
   }
   function openSwipeModal(st) {                                // the swipe near full-window size: same images, titles, menus; Download GIF; X / Esc / backdrop closes
@@ -2009,7 +2013,7 @@ window.MM = (function () {
     removeLayer: removeLayer, addToolLayer: addToolLayer, removeToolLayer: removeToolLayer, clearToolLayers: clearToolLayers, clearAllLayers: clearAllLayers,
     armDraw: armDraw, stopDraw: stopDraw, isDrawing: isDrawing, setClickHandler: setClickHandler, addSwitcher: addSwitcher, removeSwitcher: removeSwitcher,
     linearFit: linearFit, xy: xy, fitSeries: fitSeries, percentile: percentile, nearestRank: nearestRank, rampColor: rampColor, hexToRgb: hexToRgb, seasonFilter: seasonFilter, seasonFilterKey: seasonFilterKey, glowLayer: glowLayer, ICONS: ICONS, limitIndexes: limitIndexes, imagerySwipe: imagerySwipe, stopSwipes: stopSwipes, tideStationFor: tideStationFor, tideTable: tideTable, TIDE_STATIONS: TIDE_STATIONS, dayPts: dayPts,
-    trendDataset: trendDataset, scatterDs: scatterDs, drawChart: drawChart, satTitle: satTitle, downloadChartCSV: downloadChartCSV, downloadChartPNG: downloadChart, chartCSV: chartCSV, csvText: csvText, downloadText: downloadText, safeName: safeName, caption: caption, seriesPanel: seriesPanel, legendBlock: legendBlock, mapLegend: mapLegend, mapOpacity: mapOpacity, imageryPair: imageryPair, imageryCatalog: imageryCatalog, openCog: openCog, toKML: toKML, niceStep: niceStep, histBins: histBins, histNote: histNote, fmtTick: fmtTick, panelHistogram: panelHistogram, setBasemap: setBasemap, startMeasure: startMeasure, busy: busy, listservDialog: listservDialog,
+    trendDataset: trendDataset, scatterDs: scatterDs, drawChart: drawChart, satTitle: satTitle, downloadChartCSV: downloadChartCSV, downloadChartPNG: downloadChart, chartCSV: chartCSV, csvText: csvText, downloadText: downloadText, safeName: safeName, caption: caption, seriesPanel: seriesPanel, legendBlock: legendBlock, mapLegend: mapLegend, mapOpacity: mapOpacity, imageryPair: imageryPair, imageryStill: imageryStill, imageryCatalog: imageryCatalog, openCog: openCog, toKML: toKML, niceStep: niceStep, histBins: histBins, histNote: histNote, fmtTick: fmtTick, panelHistogram: panelHistogram, setBasemap: setBasemap, startMeasure: startMeasure, busy: busy, listservDialog: listservDialog,
     cubeReady: cubeReady, cubeAvailable: cubeAvailable, cube: cube, CUBES: CUBES, pkey: pkey, platName: platName, loadBlock: loadBlock, cubeLocate: cubeLocate, cubeLocateUtm: cubeLocateUtm, pixelSeries: pixelSeries, pixelSeriesFromBlock: pixelSeriesFromBlock, meanSeries: meanSeries, pool: pool, gridMask: gridMask, cubePixelsInMask: cubePixelsInMask, selectionMask: selectionMask, bandIndex: bandIndex,
     POOL_DS: POOL_DS, POOL_PROVENANCE: POOL_PROVENANCE, poolDataset: poolDataset, poolSlopeProps: poolSlopeProps, poolSlopeOf: poolSlopeOf, poolStatsLine: poolStatsLine, poolSeriesPts: poolSeriesPts, seriesDir: seriesDir, enableSentinel2: enableSentinel2, loadServerRaster: loadServerRaster, loadSlopeRaster: loadSlopeRaster,
     compareOn: compareOn, compareOff: compareOff,

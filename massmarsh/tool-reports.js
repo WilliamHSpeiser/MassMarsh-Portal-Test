@@ -104,8 +104,9 @@
     return s;
   }
   var niceStep = MM.niceStep, histBins = MM.histBins, histNote = MM.histNote, fmtTick = MM.fmtTick;   // histogram binning lives in core.js (shared with the UVVR Viewer)
-  function pairHtml(pair, locator, border) {                 // oldest and newest archive images side by side, feature outlined in cyan; a card with no archive pair falls back to today's Esri locator
-    if (pair) return '<div class="mm-pair"><figure><img src="' + pair.left.dataUrl + '" alt="' + esc(pair.left.label) + '"><figcaption>' + esc(pair.left.label) + '</figcaption></figure><figure><img src="' + pair.right.dataUrl + '" alt="' + esc(pair.right.label) + '"><figcaption>' + esc(pair.right.label) + '</figcaption></figure></div>';
+  function pairHtml(pair, locator, border) {                 // one archive still per card since 2026-12-03 (the 2025 MassGIS 11 cm imagery where it covers the spot, else the newest colour image), feature outlined in cyan; a card with no archive image falls back to today's Esri locator
+    if (pair && pair.single) return '<div class="mm-pair"><figure style="width:260px"><img src="' + pair.single.dataUrl + '" alt="' + esc(pair.single.label) + '"><figcaption>' + esc(pair.single.label) + '</figcaption></figure></div>';
+    if (pair && pair.left) return '<div class="mm-pair"><figure><img src="' + pair.left.dataUrl + '" alt="' + esc(pair.left.label) + '"><figcaption>' + esc(pair.left.label) + '</figcaption></figure><figure><img src="' + pair.right.dataUrl + '" alt="' + esc(pair.right.label) + '"><figcaption>' + esc(pair.right.label) + '</figcaption></figure></div>';
     if (locator) return '<div class="mm-pair"><figure><img src="' + locator + '" alt="Location" style="border:2px solid ' + (border || '#999') + '"><figcaption>Location (Esri World Imagery)</figcaption></figure></div>';
     return '';
   }
@@ -422,7 +423,7 @@
     if (A.opts.marshUnits && st.units && st.units.count) jobs.push(renderThumb(bbox, 800, function (ctx, pr) { var prop = UNIT_SLOPE[idx]; st.unitFeats.forEach(function (f) { var v = f.properties[prop]; if (v === null || v === undefined) return; var c = threeClass(v, st.units.colorMin, st.units.colorMax, pal); drawFeature(ctx, pr, f, c, 1, c); }); selectionOutline(ctx, pr, 'rgba(255,255,0,0.5)', 1); }).then(function (u) { thumbs.units = u; log('  - Marsh units thumbnail created'); }));
     var cards = { pools: [], units: [] };
     log('Processing top pools...');
-    topPools.forEach(function (f, i) { jobs.push(Promise.all([MM.featureSeries(f, true), MM.imageryPair(f.geometry, { pad: 30, minBox: 150, size: 320 }).then(function (pair) { if (pair) return { pair: pair, img: null }; return renderThumb(padBox(MM.featureBbox(f), 30), 400, function (ctx, pr) { drawFeature(ctx, pr, f, '#e63946', 2, null); }).then(function (u) { return { pair: null, img: u }; }); })]).then(function (r) { cards.pools[i] = { f: f, pts: r[0].pts, img: r[1].img, pair: r[1].pair }; }).catch(function () { cards.pools[i] = { f: f, pts: [], img: null, pair: null }; })); });
+    topPools.forEach(function (f, i) { jobs.push(Promise.all([MM.featureSeries(f, true), MM.imageryStill(f.geometry, { pad: 30, minBox: 150, size: 480 }).then(function (pair) { if (pair) return { pair: pair, img: null }; return renderThumb(padBox(MM.featureBbox(f), 30), 400, function (ctx, pr) { drawFeature(ctx, pr, f, '#e63946', 2, null); }).then(function (u) { return { pair: null, img: u }; }); })]).then(function (r) { cards.pools[i] = { f: f, pts: r[0].pts, img: r[1].img, pair: r[1].pair }; }).catch(function () { cards.pools[i] = { f: f, pts: [], img: null, pair: null }; })); });
     log('Processing top marsh units...');
     topUnits.forEach(function (f, i) { jobs.push(Promise.all([MM.loadUnitSeries(f.properties.uid, f.properties.cx).then(function (rec) { return unitSeriesPts(rec, idx); }).catch(function () { return []; }), renderThumb(padBox(MM.featureBbox(f), 30), 400, function (ctx, pr) { drawFeature(ctx, pr, f, '#e63946', 2, null); })]).then(function (r) { cards.units[i] = { f: f, pts: r[0], img: r[1] }; }).catch(function () { cards.units[i] = { f: f, pts: [], img: null }; })); });
     return Promise.all(jobs).then(function () {
@@ -644,7 +645,7 @@
     var jobs = Rz.sites.map(function (site, i) {
       return siteResult(site).then(function (r) {
         var b = MM.featureBbox({ geometry: site.geometry }); var box = padBox(b, 100);
-        return MM.imageryPair(site.geometry, { pad: site.type === 'Point' ? 60 : 30, minBox: 150, size: 320 }).then(function (pair) { r.pair = pair; if (pair) return null; return renderThumb(box, 300, function (ctx, pr) { drawFeature(ctx, pr, { geometry: site.geometry }, site.color, site.type === 'Point' ? 3 : 6, site.type === 'Point' ? site.color : null); }); }).then(function (u) { r.thumbnailUrl = u; results[i] = r; if (progress) progress('Processed site ' + (i + 1) + ' of ' + Rz.sites.length + '...'); });
+        return MM.imageryStill(site.geometry, { pad: site.type === 'Point' ? 60 : 30, minBox: 150, size: 480 }).then(function (pair) { r.pair = pair; if (pair) return null; return renderThumb(box, 300, function (ctx, pr) { drawFeature(ctx, pr, { geometry: site.geometry }, site.color, site.type === 'Point' ? 3 : 6, site.type === 'Point' ? site.color : null); }); }).then(function (u) { r.thumbnailUrl = u; results[i] = r; if (progress) progress('Processed site ' + (i + 1) + ' of ' + Rz.sites.length + '...'); });
       }).catch(function (e) { results[i] = { id: site.id, name: site.name, color: site.color, type: site.type, date: site.date, isPool: !!site.isPool, method: site.method, poolProps: site.poolProps, error: 'Time series evaluation failed: ' + e.message, timeSeries: [] }; });
     });
     return Promise.all(jobs).then(function () { results.sort(function (a, b) { return a.id - b.id; }); return results; });
