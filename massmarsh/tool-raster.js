@@ -184,12 +184,11 @@
     add(el('div', 'pv-h', 'Date Range:'));
     var r1 = add(el('div', 'pv-row')); r1.appendChild(el('span', 'pv-small', 'Start:')); ui.start = el('input'); ui.start.type = 'text'; ui.start.placeholder = 'YYYY-MM-DD'; ui.start.value = C.start; ui.start.style.width = '100px'; r1.appendChild(ui.start);
     var r2 = add(el('div', 'pv-row')); r2.appendChild(el('span', 'pv-small', 'End:')); ui.end = el('input'); ui.end.type = 'text'; ui.end.placeholder = 'YYYY-MM-DD'; ui.end.value = C.end; ui.end.style.width = '100px'; r2.appendChild(ui.end);
+    var r3 = add(el('div', 'pv-row')); r3.appendChild(el('span', 'pv-small', 'Scenes:')); ui.season = MM.select([[MM.SEASONS.all.label, 'all'], [MM.SEASONS.summer.label, 'summer']], C.season, '160px'); r3.appendChild(ui.season);   // seasonal subset, as in the Pool Viewer
+    add(el('div', 'pv-note', 'Summer only removes the seasonal swing of the index, which can set the sign of a slope over a short date range.'));
     var d1 = thin(); d1.style.background = '#ddd';
     add(el('div', 'pv-h', 'Statistic:'));
     ui.stat = add(MM.select(STATS, C.stat, '180px'));
-    add(el('div', 'pv-h', 'Scenes:'));                       // seasonal subset, as in the Pool Viewer: the seasonal swing of an index can decide the sign of a slope over a short date range
-    ui.season = add(MM.select([[MM.SEASONS.all.label, 'all'], [MM.SEASONS.summer.label, 'summer']], C.season, '180px'));
-    add(el('div', 'pv-note', 'Summer only removes the seasonal swing of the index, which can set the sign of a slope over a short date range.'));
     thin().style.background = '#ddd';
     var gen = add(button('Generate Raster →', generateRaster)); gen.style.width = '180px'; gen.style.fontWeight = 'bold';
     ui.status = add(el('div'));
