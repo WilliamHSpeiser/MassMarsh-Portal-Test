@@ -321,18 +321,6 @@
   function aroundClick(rec, latlng) {                         // for a polygon too big to average whole: the click point and radius; null otherwise
     if (!latlng || !tooBig(rec)) return null; var u = MM.toUtm(latlng.lng, latlng.lat); return { E: u[0], N: u[1], r: CLICK_RADIUS_M, lon: latlng.lng, lat: latlng.lat };
   }
-  function swipeGeometry(rec, latlng) {                       // the polygon's outline inside the imagery box (and inside the selection) as open paths; a ring wholly inside stays a closed ring
-    var nb = nearBox({ lon: latlng.lng, lat: latlng.lat, r: SWIPE_BOX_M / 2 }, 30), lines = [];
-    rec.flat.forEach(function (part) { part.forEach(function (flat) {
-      var n = flat.length / 2, inb = new Uint8Array(n), start = -1;
-      for (var k = 0; k < n; k++) { var lo = flat[2 * k], la = flat[2 * k + 1]; inb[k] = (lo >= nb[0] && lo <= nb[2] && la >= nb[1] && la <= nb[3] && MM.inSelection(lo, la)) ? 1 : 0; if (!inb[k] && start < 0) start = k; }
-      if (start < 0) { var ring = []; for (k = 0; k < n; k++) ring.push([flat[2 * k], flat[2 * k + 1]]); ring.push(ring[0]); lines.push(ring); return; }
-      var run = [];                                           // runs of consecutive inside vertices, scanned from an outside vertex so no run is split at the ring's seam
-      for (var i = 0; i <= n; i++) { k = (start + i) % n; if (inb[k]) run.push([flat[2 * k], flat[2 * k + 1]]); else { if (run.length > 1) lines.push(run); run = []; } }
-      if (run.length > 1) lines.push(run);
-    }); });
-    return lines.length ? { type: 'MultiLineString', coordinates: lines } : { type: 'Point', coordinates: [latlng.lng, latlng.lat] };
-  }
   function channelSeries(rec, latlng) {                       // {pts, nImages, pixels, rasterMean, rasterN, around}; the raster mean only when the fill's raster of this index is loaded
     return MM.cubeReady().then(function () {
       var around = aroundClick(rec, latlng); var px = channelPixels(rec, around); var keys = Object.keys(px.byBlock);
@@ -401,12 +389,9 @@
     add(el('div', 'pv-h lg', kind === 'mono' ? 'Configure Analysis Settings:' : 'Multi-Analysis Settings:'));
     add(el('div', 'pv-p', 'Satellite:')); var satSel = add(MM.select([['Landsat (30m, 1984-Current)', 'Landsat'], ['Sentinel-2 (20m, 2015-Current)', 'Sentinel-2', true]], 'Landsat', '280px'));
     add(el('div', 'pv-p', 'Index/Band:')); var idxSel = add(MM.select([['Water Index (MNDWI)', 'MNDWI'], ['Water + Veg. Index (NDWI)', 'NDWI'], ['Vegetation Index (NDVI)', 'NDVI']], S.opts.index || 'MNDWI', '280px')); MM.limitIndexes(satSel, idxSel);
-    add(el('div', 'pv-note', 'The time series of a channel or ditch is the mean of this index over the Landsat pixels under it (inside the selected marsh), from the pixel cube. The map shows tidal channels green and ditches red, cut to the selected marsh units; a fill with the Landsat trend raster of the index can be switched on on the next page.'));
     add(el('div', 'pv-p', 'Season (time series):')); var seaSel = add(MM.select([[MM.SEASONS.all.label, 'all'], [MM.SEASONS.summer.label, 'summer']], S.opts.season.key, '280px'));
-    add(el('div', 'pv-p', 'Channel layer:')); var laySel = add(MM.select(layerOptions(), C.layer, '280px'));
-    add(el('div', 'pv-note', 'Lidar + NAIP: the merged 2021 lidar channel polygons cut into ditches and tidal channels by the digitized ditch lines and a model trained on them (the default). NAIP: the polygons of the 2021 NAIP imagery model cut by that model alone, with no digitized lines. The layer can also be switched on the next page.'));
     thin();
-    var go = add(button(kind === 'mono' ? 'Initiate' : 'Initiate Multi-Analysis', function () { C.layer = laySel.value; S.opts.satellite = 'Landsat'; S.opts.index = idxSel.value; S.opts.season = MM.SEASONS[seaSel.value]; C.chartSeason = S.opts.season.key; S.step = 4; if (kind === 'mono') initiateMono(); else initiateMulti(); })); go.style.width = kind === 'mono' ? '120px' : '160px';
+    var go = add(button(kind === 'mono' ? 'Initiate' : 'Initiate Multi-Analysis', function () { S.opts.satellite = 'Landsat'; S.opts.index = idxSel.value; S.opts.season = MM.SEASONS[seaSel.value]; C.chartSeason = S.opts.season.key; S.step = 4; if (kind === 'mono') initiateMono(); else initiateMulti(); })); go.style.width = kind === 'mono' ? '120px' : '160px';
     add(button('← Back', function () { showAnalysisChoice(); }, 'pv-back'));
   }
 
@@ -498,7 +483,7 @@
     if (MM.busy(C) || MM.isDrawing()) return; C.loading = true; C.loadingSince = Date.now(); var req = ++C.reqId; C.last = { rec: rec, latlng: latlng };
     ui.prompt.style.display = 'none'; C.panel.setLoading('Loading ' + kindWord(rec) + ' time series...');
     MM.addToolLayer('selected', markLayer([{ rec: rec, glow: true }]));   // thin glowing cyan outline of the pick, cut to the selection like the layer
-    if (ui.swipe) MM.imagerySwipe(ui.swipe, { geometry: swipeGeometry(rec, latlng), name: channelName(rec), center: [latlng.lng, latlng.lat], box: SWIPE_BOX_M });   // the aerial imagery of a SWIPE_BOX_M box around the click straight away, whatever the series does (a channel polygon can run for kilometres)
+    if (ui.swipe) MM.imagerySwipe(ui.swipe, { geometry: { type: 'Point', coordinates: [latlng.lng, latlng.lat] }, name: channelName(rec), center: [latlng.lng, latlng.lat], box: SWIPE_BOX_M });   // the aerial imagery of a SWIPE_BOX_M box around the click straight away, whatever the series does (a channel polygon can run for kilometres); a point geometry draws no outline over the imagery (William, 8 Dec: the cyan outline hid the view)
     MM.withTimeout(channelSeries(rec, latlng), 60000).then(function (res) {
       if (req !== C.reqId) return; C.loading = false;
       var pts = MM.seasonFilterKey(res.pts, chartSeason()); var fit = MM.fitSeries(pts); var word = rec.cls === 'ditch' ? 'Ditch' : 'Channel';
