@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-"""Channel Viewer data (experimental portal page, massmarsh/tool-channel.js): the statewide channel polygons of one lidar model,
-one NAIP model and the lidar polygons cut into ditch and tidal-channel parts (Channel_Work/output_polygons/November2026/MA, see
-its README.md and Channel_and_Ditches/README.md) split by marsh complex into gzipped flat JSON that the browser draws itself.
+"""Channel Viewer data (experimental portal page, massmarsh/tool-channel.js): the statewide channel polygons cut into ditch and
+tidal-channel parts, two layers (Channel_Work/output_polygons/November2026/MA/Channel_and_Ditches, see its README.md): 'Lidar + NAIP'
+(key ditch: the merged 2021 lidar polygons, snapped digitized ditch lines + model) and 'NAIP' (key naip: the 2021 NAIP imagery
+model's polygons, the ditch model alone), split by marsh complex into gzipped flat JSON that the browser draws itself. The raw
+single-model layers of 19 Nov ('Lidar Extracted', 'NAIP 2021') were retired on 8 Dec 2026 (entries in git history, data in <out>/.backups).
 Polygons are simplified by SIMPLIFY_M metres (topology preserved) to drop the 0.5 m raster staircase, reprojected to
 longitude / latitude and rounded to DECIMALS places.
 
   /home/williamcoast/anaconda3/envs/lidar_extract/bin/python scripts/build_channel_viewer_data.py
-        [--out /mnt/fastdata/massmarsh_ingest/channels] [--simplify 0.36] [--layers lidar,naip,ditch] [--complexes 3,48]
+        [--out /mnt/fastdata/massmarsh_ingest/channels] [--simplify 0.36] [--layers ditch,naip] [--complexes 3,48]
 
 Output (publish by copying the folder to /mnt/marsh01web/massmarsh_rs/channels/; the viewer reads <server>/channels/):
   index.json                 layers, labels, provenance, per-complex polygon counts and file sizes
   <layer>/<complex>.json.gz  {"layer", "complex", "n", "split_names", "id": [fid], "area_m2": [], "split": [index into split_names],
                               "polys": [ [ [outer x,y,x,y,...], [hole x,y,...], ...] per polygon part ] per polygon,
-                              and for a classed layer "class_names", "cls": [index into class_names], "prob": [ditch probability or null],
+                              "class_names", "cls": [index into class_names], "prob": [ditch probability or null],
                               "prob_lo", "prob_hi" (range over the stretches), "cl_m" (centerline metres), "n_str" (stretches)}
   readme.txt
-The ditch layer's probability: the snap model scores centerline stretches (layer centerlines, column prob), not polygons, so a
+The ditch probability: the snap-trained model scores centerline stretches (layer centerlines, column prob), not polygons, so a
 polygon part gets the length-weighted mean of the stretches whose midpoints lie inside it (a midpoint on the outline goes to the
-nearest part within 1 m). Parts without a stretch (channel throughout by the width rule, or too small to thin) get null. Since
-7 Dec 2026 the ditch layer is the snap + model, no-straggler-rule file (Channel_and_Ditches/README.md): a part under a snapped
-digitized ditch line is ditch whatever its score, so class and score can disagree.
+nearest part within 1 m). Parts without a stretch (channel throughout by the width rule, or too small to thin) get null. In the
+'Lidar + NAIP' layer (snap + model, no straggler rule, 7 Dec 2026) a part under a snapped digitized ditch line is ditch whatever
+its score, so class and score can disagree (index flag snap); in the 'NAIP' layer (model only, 8 Dec 2026) the class follows the
+score alone, except that a channel crossing a ditch stays channel.
 The lidar_extract environment is used because gis_env's PROJ database does not open (reprojection would fail there).
 """
 import argparse, datetime, gzip, json, os, resource, sys, time
@@ -32,17 +35,23 @@ DITCH_DESCRIPTION = ('The merged 2021 lidar channel polygons (models v1 + A_w1_s
                      'more of it, or where a gradient-boosting model trained on those snapped labels (shape measures only, cross-fitted by marsh complex) scores it '
                      '0.5 or more; a channel crossing a ditch stays channel through the crossing. On 696 stretches judged by eye: F1 0.90, recall 0.87, precision 0.92. '
                      'The ditch score is that model\'s probability (length-weighted mean over a part\'s stretches); a part under a snapped ditch line is ditch whatever its score.')
+NAIP_DESCRIPTION = ('The polygons of the 2021 Massachusetts NAIP imagery channel model A_w1_nrg_MA_CT06_v1plus_norim (0.6 m; near-infrared, red, green; '
+                    'trained on the lidar models\' polygons over Massachusetts and Connecticut) cut into ditch parts and tidal-channel parts by the ditch model alone '
+                    '(Channel_Work/code/classify_ditch_channel.py --model-only, 8 Dec 2026), with no digitized ditch lines: parts wider than 5 m are channel; the rest is '
+                    'thinned to centerline stretches, and a stretch is a ditch where the gradient-boosting model trained on the snapped ditch lines of the lidar polygons '
+                    '(shape measures only) scores it 0.5 or more; a channel crossing a ditch stays channel through the crossing; no straggler rule. On the stretches judged '
+                    'by eye (judged on the lidar polygons): F1 0.79, recall 0.69, precision 0.94 when a stretch NAIP did not draw counts as a miss (F1 0.83, recall 0.75 over '
+                    'the stretches with a NAIP polygon under them). The depth and bank measures of the stretches still come from the 2021 lidar. The ditch score is that '
+                    'model\'s probability (length-weighted mean over a part\'s stretches).')
 LAYERS = {
-    'lidar': dict(label='Lidar Extracted', file='MA_2021_lidar_model_A_w1_small_norim.gpkg', model='A_w1_small_norim',
-                  description='Channels predicted from the 2021 USGS lidar (0.5 m) by the MassMarsh lidar channel model A_w1_small_norim '
-                              '(U-Net, ResNet50 encoder; height above the local marsh level and relief at 2.5 and 10 m), thresholded at 0.5.'),
-    'naip': dict(label='NAIP 2021', file='MA_2021_naip_model_A_w1_nrg_MA_CT06_norim.gpkg', model='A_w1_nrg_MA_CT06_norim',
-                 description='Channels predicted from the 2021 Massachusetts NAIP imagery (0.6 m; near-infrared, red, green) by the MassMarsh imagery '
-                             'channel model A_w1_nrg_MA_CT06_norim, trained on the polygons of the lidar model A_w1_small_norim over Massachusetts and Connecticut.'),
-    'ditch': dict(label='Channels and ditches (lidar 2021)', file='Channel_and_Ditches/MA_2021_ditch_vs_channel_v1_plus_A_w1_small_norim_snap_plus_model_no_straggler_rule.gpkg',
-                  gpkg_layer='polygon_parts', model='v1 + A_w1_small_norim, snap + model, no straggler rule', description=DITCH_DESCRIPTION,
+    'ditch': dict(label='Lidar + NAIP', file='Channel_and_Ditches/MA_2021_ditch_vs_channel_v1_plus_A_w1_small_norim_snap_plus_model_no_straggler_rule.gpkg',
+                  gpkg_layer='polygon_parts', model='v1 + A_w1_small_norim, snap + model, no straggler rule', description=DITCH_DESCRIPTION, snap=True,
                   classes=dict(field='class', names=['channel', 'ditch']),
                   prob=dict(gpkg_layer='centerlines', field='prob', weight='length_m', near_m=1.0)),
+    'naip': dict(label='NAIP', file='Channel_and_Ditches/MA_2021_naip_model_A_w1_nrg_MA_CT06_v1plus_norim_ditch_vs_channel_model_only.gpkg',
+                 gpkg_layer='polygon_parts', model='A_w1_nrg_MA_CT06_v1plus_norim, ditch model only', description=NAIP_DESCRIPTION, snap=False,
+                 classes=dict(field='class', names=['channel', 'ditch']),
+                 prob=dict(gpkg_layer='centerlines', field='prob', weight='length_m', near_m=1.0)),
 }
 SPLITS = ['train', 'val', 'test', 'none']
 README = """William Speiser, wspeiser@umass.edu
@@ -130,14 +139,16 @@ def build_layer(key, cfg, out, simplify_m, decimals, only):
             'split_counts': {s: int((splits == s).sum()) for s in SPLITS if (splits == s).any()},
             'built': datetime.datetime.now().strftime('%Y%m%dT%H%M'), 'complexes': {}}
     if cfg.get('gpkg_layer'): info['source_layer'] = cfg['gpkg_layer']
+    info['snap'] = bool(cfg.get('snap'))                                  # classes also follow snapped digitized ditch lines (not the score alone)
     if cls is not None:
         info['classes'] = {'field': cfg['classes']['field'], 'names': names, 'counts': {c: int((cls == i).sum()) for i, c in enumerate(names)},
                            'area_ha': {c: round(float(df['area_m2'].to_numpy()[cls == i].sum()) / 1e4, 1) for i, c in enumerate(names)}}
     if prob is not None:
         info['prob'] = {'source': f"{cfg['prob']['gpkg_layer']}.{cfg['prob']['field']}", 'scored': int((prob[4] > 0).sum()), 'unscored': int((prob[4] == 0).sum()),
-                        'note': 'Length-weighted mean of the snap model\'s ditch score of the centerline stretches whose midpoints lie in the polygon part; '
+                        'note': 'Length-weighted mean of the snap-trained ditch model\'s score of the centerline stretches whose midpoints lie in the polygon part; '
                                 'null where the part has no stretch (channel throughout by the width rule, wider than 5 m, or too small to thin to a centerline). '
-                                'A part under a snapped digitized ditch line is ditch whatever its score.'}
+                                + ('A part under a snapped digitized ditch line is ditch whatever its score.' if cfg.get('snap') else
+                                   'No digitized ditch lines in this layer: the class follows the score alone (ditch at 0.5 or more), except that a channel crossing a ditch stays channel.')}
     t = time.time(); total = 0
     for cx in sorted(set(int(c) for c in complexes)):
         if only and cx not in only: continue
