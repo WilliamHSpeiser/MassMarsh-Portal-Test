@@ -1,43 +1,39 @@
-/* Channel Viewer (experimental page only): channels and ditches extracted by the MassMarsh channel models, shown like the Pool
- * Viewer's pools: tidal channels green, ditches red (the class of each polygon part of the channels-and-ditches layer), each one
- * clickable for the mean Landsat series of the 30 m cube pixels under it, with the Pool Viewer's imagery swipe (oldest vs newest
- * aerial image, GIF download) of the selected channel. Layers, built by scripts/build_channel_viewer_data.py into
- * channels/<layer>/<complex>.json.gz on the MassMarsh servers (flat lon/lat rings, gzipped, unpacked here): 'Channels and ditches
- * (lidar 2021)' (the default: the merged 2021 lidar channel polygons, models v1 + A_w1_small_norim, cut into ditch and tidal-channel
- * parts by the snapped digitized ditch lines and a model trained on them, each part with its ditch score; see
- * Channel_Work/output_polygons/November2026/MA/Channel_and_Ditches/README.md), 'Lidar Extracted' (2021 USGS lidar, model
- * A_w1_small_norim) and 'NAIP 2021' (2021 NAIP near-infrared / red / green, model A_w1_nrg_MA_CT06_norim). An optional fill
- * ('Colour by the Landsat trend raster') paints every polygon with the Raster Inspector's slope raster of the chosen index (same
- * window, same stretch) instead of the class colours; it is off by default because the raster window is slow to fetch. The
- * polygons are drawn by this module's own canvas tile layer (tens of thousands of thin polygons per complex; Leaflet's vector
- * layers would crawl) and hit-tested on click. Mono / multi analysis follow the Pool Viewer: click a channel for the mean series
- * of the 30 m cube pixels it touches (pixel centres inside it, plus the cells its outline passes through, as the ditch lines).
+/* Channel Viewer (experimental page only): the channels and ditches of the 2021 lidar, shown like the Pool Viewer's pools: tidal
+ * channels green, ditches red (the class of each polygon part), each one clickable for the mean Landsat series of the 30 m cube
+ * pixels under it and the Pool Viewer's imagery swipe (oldest vs newest aerial image, GIF download) of a 300 m box around the
+ * click. One layer: 'Channels and ditches (lidar 2021)', the merged 2021 lidar channel polygons (models v1 + A_w1_small_norim)
+ * cut into ditch and tidal-channel parts by the snapped digitized ditch lines and a model trained on them, each part with its
+ * ditch score (Channel_Work/output_polygons/November2026/MA/Channel_and_Ditches/README.md), built by
+ * scripts/build_channel_viewer_data.py into channels/ditch/<complex>.json.gz on the MassMarsh servers (flat lon/lat rings,
+ * gzipped, unpacked here). Everything drawn is cut to the selected marsh units (a drawn shape cuts further): a channel that
+ * continues beyond the selection ends at its edge, and so do the highlights and the Landsat pixels of the series. An optional
+ * fill ('Colour by the Landsat trend raster') paints every polygon with the Raster Inspector's slope raster of the chosen index
+ * (the selection's window, same stretch) instead of the class colours; it is off by default because the raster window is slow to
+ * fetch. The polygons are drawn by this module's own canvas tile layers (tens of thousands of thin polygons per complex; Leaflet's
+ * vector layers would crawl) and hit-tested on click. Mono / multi analysis follow the Pool Viewer: click a channel for the mean
+ * series of the 30 m cube pixels it touches (pixel centres inside it, plus the cells its outline passes through, as the ditch
+ * lines); a polygon too big to average whole (the tidal network of a big marsh is one polygon) is averaged within 250 m of the click.
  */
 (function (MM) {
   'use strict';
   var el = MM.el, add = MM.add, thin = MM.thin, button = MM.button, setStatus = MM.setStatus, S = MM.S, map = MM.map;
-  var MAX_MULTI = 8, DEFAULT_RANGE = 0.02, STEP_M = 10, FILE_CONCURRENCY = 4, HIT_PX = 6, MAX_BLOCKS = 300, SAMPLE_VERTICES = 12;
-  var CLICK_RADIUS_M = 250, SWIPE_BOX_M = 300, BLOCK_M = 240;   // a polygon whose extent would need more than MAX_BLOCKS cube blocks (the tidal channel network of a big marsh is one polygon) is averaged within CLICK_RADIUS_M of the click, and its imagery shown in a SWIPE_BOX_M box there
+  var MAX_MULTI = 8, DEFAULT_RANGE = 0.02, STEP_M = 10, FILE_CONCURRENCY = 4, HIT_PX = 6, MAX_BLOCKS = 300, MASK_PX = 2048;
+  var CLICK_RADIUS_M = 250, SWIPE_BOX_M = 300, BLOCK_M = 240, RASTER_PAD_M = 60;   // a polygon whose extent would need more than MAX_BLOCKS cube blocks is averaged within CLICK_RADIUS_M of the click; the imagery swipe is a SWIPE_BOX_M box around the click; the raster window is the selection's bbox padded by RASTER_PAD_M
   var W22 = 256 * Math.pow(2, 22);                            // world width in pixels at zoom 22: polygon vertices are kept in these units
+  var LAYER = 'ditch', LAYER_LABEL = 'Channels and ditches (lidar 2021)';   // the one layer offered (channels/ditch/ on the servers; the index may list others, built for tests)
   var SPLIT_WORDS = { train: 'training marsh', val: 'validation marsh (not seen by the model)', test: 'test marsh (not seen by the model)', none: 'outside the split marshes' };
-  var LAYER_ORDER = ['ditch', 'lidar', 'naip'], FALLBACK_LABELS = { ditch: 'Channels and ditches (lidar 2021)', lidar: 'Lidar Extracted', naip: 'NAIP 2021' };
-  var CLASSES = [['ditch', 'Ditches'], ['channel', 'Channels']];   // toggles of the classed layer (the `class` column of its polygon parts)
-  var CLASS_COLORS = { channel: '#2e7d32', ditch: '#d32f2f' }, CLASS_DARK = { channel: '#1b5e20', ditch: '#b71c1c' };   // flat fills as the Pool Viewer: tidal channels green, ditches red; a layer without classes is all channels
+  var CLASSES = [['ditch', 'Ditches'], ['channel', 'Channels']];   // toggles (the `class` column of the polygon parts)
+  var CLASS_COLORS = { channel: '#2e7d32', ditch: '#d32f2f' }, CLASS_DARK = { channel: '#1b5e20', ditch: '#b71c1c' };   // flat fills as the Pool Viewer: tidal channels green, ditches red
   var CLASS_WORDS = { channel: 'Tidal channel', ditch: 'Ditch' };
-  var C = { index: null, layer: 'ditch', cache: {}, polys: null, raster: null, rasterKey: null, stretch: null, lut: null, nMarsh: 0, opacity: 1, grey: 0, rasterFill: false, rasterBbox: null,
+  var C = { index: null, cache: {}, polys: null, raster: null, rasterKey: null, stretch: null, lut: null, nMarsh: 0, opacity: 1, grey: 0, rasterFill: false, rasterBbox: null,
             panel: null, loading: false, reqId: 0, loadReq: 0, multi: [], multiNext: 1, filter: { start: null, end: null }, last: null, chartSeason: null, have: null, onClick: null,
             classes: { ditch: true, channel: true } };
   var ui = {};
   function base() { return window.MM_CHANNELS_BASE || MM.serverUrl('channels/'); }
-  function layerInfo(key) { return (C.index && C.index.layers && C.index.layers[key || C.layer]) || null; }
-  function layerLabel(key) { var li = layerInfo(key); return li ? li.label : FALLBACK_LABELS[key || C.layer] || (key || C.layer); }
-  function layerOptions() {
-    var keys = C.index ? Object.keys(C.index.layers) : LAYER_ORDER.slice();
-    keys.sort(function (a, b) { var ia = LAYER_ORDER.indexOf(a), ib = LAYER_ORDER.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
-    return keys.map(function (k) { return [layerLabel(k), k]; });
-  }
-  function hasClasses(key) { var li = layerInfo(key); return !!(li && li.classes && li.classes.names); }
-  function shown(rec) { return !rec.cls || C.classes[rec.cls] !== false; }   // the class toggles hide records of the classed layer from drawing and clicks
+  function layerInfo() { return (C.index && C.index.layers && C.index.layers[LAYER]) || null; }
+  function layerLabel() { var li = layerInfo(); return (li && li.label) || LAYER_LABEL; }
+  function hasClasses() { var li = layerInfo(); return !!(li && li.classes && li.classes.names); }
+  function shown(rec) { return !rec.cls || C.classes[rec.cls] !== false; }   // the class toggles hide records from drawing and clicks
   function classColor(rec) { return CLASS_COLORS[rec.cls] || CLASS_COLORS.channel; }
   function classDark(rec) { return CLASS_DARK[rec.cls] || CLASS_DARK.channel; }
   function clearTool() { MM.clearToolLayers(); MM.stopDraw(); MM.setClickHandler(null); C.loading = false; C.reqId++; C.loadReq++; C.multi = []; C.multiNext = 1; C.panel = null; }
@@ -46,7 +42,7 @@
   // ---------- data: index, per-complex files (gzipped flat JSON) ----------
   function loadIndex() {
     if (C.index) return Promise.resolve(C.index);
-    return fetch(base() + 'index.json', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('index.json ' + r.status); return r.json(); }).then(function (j) { C.index = j; if (!layerInfo(C.layer)) { var ks = layerOptions(); if (ks.length) C.layer = ks[0][1]; } return j; });
+    return fetch(base() + 'index.json', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('index.json ' + r.status); return r.json(); }).then(function (j) { C.index = j; return j; });
   }
   function fetchJsonGz(url) {
     return fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url.replace(/\?.*$/, '').split('/').slice(-2).join('/')); return r.arrayBuffer(); }).then(function (buf) {
@@ -86,31 +82,74 @@
     var polys = rec.flat.map(function (part) { return part.map(function (flat) { var r = []; for (var k = 0; k < flat.length; k += 2) r.push([flat[k], flat[k + 1]]); if (r.length && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1])) r.push(r[0]); return r; }); });
     return polys.length === 1 ? { type: 'Polygon', coordinates: polys[0] } : { type: 'MultiPolygon', coordinates: polys };
   }
-  function loadComplex(layer, cx) {
-    var key = layer + '/' + cx; if (C.cache[key]) return C.cache[key];
-    var li = layerInfo(layer); var url = base() + layer + '/' + cx + '.json.gz?v=' + ((li && li.built) || '');
+  function loadComplex(cx) {
+    var key = String(cx); if (C.cache[key]) return C.cache[key];
+    var li = layerInfo(); var url = base() + LAYER + '/' + cx + '.json.gz?v=' + ((li && li.built) || '');
     var p = fetchJsonGz(url).then(toRecords).catch(function (e) { delete C.cache[key]; throw e; }); C.cache[key] = p; return p;
   }
-  function inSelectionRec(rec, sel22) {                       // a channel belongs to the selection when one of a few sampled outline vertices lies inside it
-    var b = rec.bbox; if (b[2] < sel22[0] || b[0] > sel22[2] || b[3] < sel22[1] || b[1] > sel22[3]) return false;
-    for (var p = 0; p < rec.flat.length; p++) { var flat = rec.flat[p][0], n = flat.length / 2, step = Math.max(1, Math.floor(n / SAMPLE_VERTICES)); for (var k = 0; k < n; k += step) if (MM.inSelection(flat[2 * k], flat[2 * k + 1])) return true; }
+
+  // ---------- the selection as a clip: everything is cut to the selected marsh units (the drawn shape cuts further) ----------
+  function selPolys(s) { return s.method === 'Bounding Boxes' && s.marshPolys ? s.marshPolys : s.polys; }   // the polygons MM.inSelection tests
+  function signedArea(xy) { var a = 0, n = xy.length / 2; for (var i = 0, j = n - 1; i < n; j = i++) a += xy[2 * j] * xy[2 * i + 1] - xy[2 * i] * xy[2 * j + 1]; return a / 2; }
+  function reversed(xy) { var n = xy.length / 2, r = new Float64Array(xy.length); for (var k = 0; k < n; k++) { r[2 * k] = xy[2 * (n - 1 - k)]; r[2 * k + 1] = xy[2 * (n - 1 - k) + 1]; } return r; }
+  function rings22(polys) {                                   // lon/lat polygons -> zoom-22 rings (outer rings wound one way, holes the other, so a nonzero fill unions the polygons and keeps their holes) with a bbox each
+    return polys.map(function (rings) {
+      var bb = [Infinity, Infinity, -Infinity, -Infinity];
+      var R = rings.map(function (ring, ri) {
+        var xy = new Float64Array(ring.length * 2);
+        for (var k = 0; k < ring.length; k++) { var x = toX(ring[k][0]), y = toY(ring[k][1]); xy[2 * k] = x; xy[2 * k + 1] = y; if (ri === 0) { if (x < bb[0]) bb[0] = x; if (x > bb[2]) bb[2] = x; if (y < bb[1]) bb[1] = y; if (y > bb[3]) bb[3] = y; } }
+        return ((ri === 0) !== (signedArea(xy) > 0)) ? reversed(xy) : xy;
+      });
+      return { rings: R, bbox: bb };
+    });
+  }
+  function selClip() {                                        // {polys, clip} in zoom-22 units, built once per selection
+    var s = S.selection; if (!s) return null;
+    if (!s._ch22) s._ch22 = { polys: rings22(selPolys(s)), clip: s.clip ? rings22(s.clip) : null };
+    return s._ch22;
+  }
+  function selMask() {                                        // the selection rasterised at about MASK_PX pixels on its long side: a quick 'reaches the selection' test for every polygon of the complex files (generous at the edge; the clip cuts exactly)
+    var s = S.selection; if (!s) return null; if (s._chMask) return s._chMask;
+    var cl = selClip(), X0 = toX(s.bbox[0]), Y0 = toY(s.bbox[3]), X1 = toX(s.bbox[2]), Y1 = toY(s.bbox[1]);
+    var scale = MASK_PX / Math.max(X1 - X0, Y1 - Y0, 1e-9), W = Math.ceil((X1 - X0) * scale) + 2, H = Math.ceil((Y1 - Y0) * scale) + 2;
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var ctx = cv.getContext('2d', { willReadFrequently: true });
+    function paint(set) {
+      ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#000';
+      set.forEach(function (poly) { ctx.beginPath(); poly.rings.forEach(function (xy) { for (var k = 0; k < xy.length; k += 2) { var x = (xy[k] - X0) * scale + 1, y = (xy[k + 1] - Y0) * scale + 1; if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); } ctx.closePath(); }); ctx.fill('nonzero'); });
+      var a = ctx.getImageData(0, 0, W, H).data, m = new Uint8Array(W * H); for (var i = 0; i < m.length; i++) m[i] = a[4 * i + 3] > 0 ? 1 : 0;
+      return m;
+    }
+    var m = paint(cl.polys); if (cl.clip) { var c2 = paint(cl.clip); for (var i = 0; i < m.length; i++) m[i] = m[i] && c2[i] ? 1 : 0; }
+    s._chMask = { X0: X0, Y0: Y0, X1: X1, Y1: Y1, px: 1 / scale, inside: function (X, Y) { var x = Math.floor((X - X0) * scale) + 1, y = Math.floor((Y - Y0) * scale) + 1; return x >= 0 && y >= 0 && x < W && y < H && m[y * W + x] === 1; } };
+    return s._chMask;
+  }
+  function inSelectionRec(rec, mk) {                          // a polygon belongs to the selection when a point of its outline (the vertices, and the edges walked at the mask's pixel) falls in the mask
+    var b = rec.bbox; if (b[2] < mk.X0 || b[0] > mk.X1 || b[3] < mk.Y0 || b[1] > mk.Y1) return false;
+    for (var p = 0; p < rec.parts.length; p++) {
+      var xy = rec.parts[p].outer, n = xy.length / 2;
+      for (var k = 0; k < n; k++) {
+        var X = xy[2 * k], Y = xy[2 * k + 1]; if (mk.inside(X, Y)) return true;
+        var X2 = xy[(2 * k + 2) % (2 * n)], Y2 = xy[(2 * k + 3) % (2 * n)], steps = Math.ceil(Math.max(Math.abs(X2 - X), Math.abs(Y2 - Y)) / mk.px);
+        for (var j = 1; j < steps; j++) if (mk.inside(X + (X2 - X) * j / steps, Y + (Y2 - Y) * j / steps)) return true;
+      }
+    }
     return false;
   }
-  function selectionChannels(progress) {                     // records of the active layer inside the selection (complex files fetched as needed)
+  function selectionChannels(progress) {                     // records inside the selection (complex files fetched as needed)
     var s = S.selection, li = layerInfo(); if (!s || !li) return Promise.resolve([]);
     var cxs = (s.complexIds || []).filter(function (cx) { return li.complexes && li.complexes[String(cx)]; });
-    var bytes = cxs.reduce(function (a, cx) { return a + (li.complexes[String(cx)][1] || 0); }, 0), done = 0;
-    var sel22 = [toX(s.bbox[0]), toY(s.bbox[3]), toX(s.bbox[2]), toY(s.bbox[1])];
-    var out = [];
-    return MM.pool(cxs, function (cx) { return loadComplex(C.layer, cx).then(function (recs) { recs.forEach(function (r) { if (inSelectionRec(r, sel22)) out.push(r); }); done++; if (progress) progress(done, cxs.length, bytes); }); }, FILE_CONCURRENCY)
+    var bytes = cxs.reduce(function (a, cx) { return a + (li.complexes[String(cx)][1] || 0); }, 0), done = 0, mk = selMask(), out = [];
+    return MM.pool(cxs, function (cx) { return loadComplex(cx).then(function (recs) { recs.forEach(function (r) { if (inSelectionRec(r, mk)) out.push(r); }); done++; if (progress) progress(done, cxs.length, bytes); }); }, FILE_CONCURRENCY)
       .then(function () { return out; });
   }
+  function padBbox(b, m) { var dLat = m / 111320, dLon = dLat / Math.cos((b[1] + b[3]) / 2 * Math.PI / 180); return [b[0] - dLon, b[1] - dLat, b[2] + dLon, b[3] + dLat]; }
 
   // ---------- the slope raster (Raster Inspector's window and stretch), only for the optional raster fill ----------
   function rasterAt(g, lon, lat) { var c = Math.floor((lon - g.xmin) / g.pixelWidth), r = Math.floor((g.ymax - lat) / g.pixelHeight); if (c < 0 || r < 0 || c >= g.width || r >= g.height) return null; var v = g.values[0][r][c]; return (v === null || v === undefined || !isFinite(v) || v === g.noDataValue) ? null : v; }
+  function inWindow(g, lon, lat) { return lon >= g.xmin && lon < g.xmin + g.width * g.pixelWidth && lat <= g.ymax && lat > g.ymax - g.height * g.pixelHeight; }
   function buildLut(pal, m) { var lut = new Uint8ClampedArray(256 * 4); for (var i = 0; i < 256; i++) { var rgb = MM.rampColor(-m + 2 * m * (i + 0.5) / 256, pal, -m, m).match(/\d+/g); lut[4 * i] = +rgb[0]; lut[4 * i + 1] = +rgb[1]; lut[4 * i + 2] = +rgb[2]; lut[4 * i + 3] = 255; } return lut; }
   function rasterCurrent() { return !!(C.raster && C.rasterKey && C.rasterKey.indexOf('Landsat_' + S.opts.index + '|') === 0); }   // the loaded raster is of the chosen index
-  function loadRaster(bbox) {                                 // selection window of the server COG (padded to the channels); the stretch is the 2nd / 98th percentile of the marsh pixels in the selection, as the Raster Inspector
+  function loadRaster(bbox) {                                 // selection window of the server COG; the stretch is the 2nd / 98th percentile of the marsh pixels in the selection, as the Raster Inspector
     var key = 'Landsat_' + S.opts.index, sel = S.selection, ck = key + '|' + bbox.join(',');
     if (C.rasterKey === ck && C.raster) return Promise.resolve(C.raster);
     return MM.load('rasters').then(function (meta) {
@@ -126,31 +165,40 @@
       return g;
     });
   }
-  function flagData(recs, g) {                                // channels with no raster value under any sampled outline vertex (nor their centre) get grey outlines
+  function flagData(recs, g) {                                // channels with no raster value under any sampled outline vertex inside the raster window (nor their centre) get grey outlines; one with no sample in the window (it reaches in from outside the selection) is left as it is
     var grey = 0;
     recs.forEach(function (rec) {
-      var ok = false;
-      rec.flat.forEach(function (part) { if (ok) return; var flat = part[0], n = flat.length / 2, step = Math.max(1, Math.floor(n / 48)); for (var k = 0; k < n && !ok; k += step) if (rasterAt(g, flat[2 * k], flat[2 * k + 1]) !== null) ok = true; });
-      if (!ok) { var b = rec.bbox; if (rasterAt(g, lonOf((b[0] + b[2]) / 2), latOf((b[1] + b[3]) / 2)) !== null) ok = true; }
-      rec.hasData = ok; if (!ok) grey++;
+      var ok = false, inWin = 0;
+      rec.flat.forEach(function (part) { if (ok) return; var flat = part[0], n = flat.length / 2, step = Math.max(1, Math.floor(n / 48)); for (var k = 0; k < n && !ok; k += step) { if (!inWindow(g, flat[2 * k], flat[2 * k + 1])) continue; inWin++; if (rasterAt(g, flat[2 * k], flat[2 * k + 1]) !== null) ok = true; } });
+      if (!ok) { var b = rec.bbox, lo = lonOf((b[0] + b[2]) / 2), la = latOf((b[1] + b[3]) / 2); if (inWindow(g, lo, la)) { inWin++; if (rasterAt(g, lo, la) !== null) ok = true; } }
+      rec.hasData = ok || inWin === 0; if (!rec.hasData) grey++;
     });
     return grey;
   }
 
-  // ---------- the tile layer: class colours (default), or the raster clipped to the channel polygons ----------
-  function drawTile(ctx, coords, T, dpr, recs, g, lut, m) {
-    var z = coords.z, scale = Math.pow(2, z - 22), f = scale * dpr, W = Math.round(T * dpr), H = W;
-    var x0 = coords.x * T, y0 = coords.y * T, world = T * Math.pow(2, z);          // tile origin and world width in zoom-z pixels
-    var X0 = x0 / scale, Y0 = y0 / scale, X1 = (x0 + T) / scale, Y1 = (y0 + T) / scale;   // tile box in zoom-22 units
+  // ---------- the tile layers: class colours (default) or the raster, and the highlights; all cut to the selection ----------
+  function frame(coords, T, dpr) {                            // tile geometry: origin and world width in zoom-z pixels, the tile box in zoom-22 units, f = zoom-22 unit -> device pixel
+    var z = coords.z, scale = Math.pow(2, z - 22), x0 = coords.x * T, y0 = coords.y * T;
+    return { z: z, scale: scale, f: scale * dpr, W: Math.round(T * dpr), x0: x0, y0: y0, world: T * Math.pow(2, z), X0: x0 / scale, Y0: y0 / scale, X1: (x0 + T) / scale, Y1: (y0 + T) / scale };
+  }
+  function tracer(ctx, F) {                                   // ring (zoom-22 units) -> subpath in tile device pixels; vertices closer than half a pixel to the last one are skipped
+    return function (xy) {
+      var n = xy.length / 2, lx = NaN, ly = NaN, started = false;
+      for (var q = 0; q < n; q++) { var X = (xy[2 * q] - F.X0) * F.f, Y = (xy[2 * q + 1] - F.Y0) * F.f; if (started && q < n - 1 && Math.abs(X - lx) < 0.5 && Math.abs(Y - ly) < 0.5) continue; if (!started) { ctx.moveTo(X, Y); started = true; } else ctx.lineTo(X, Y); lx = X; ly = Y; }
+      ctx.closePath();
+    };
+  }
+  function clipTile(ctx, F, cl, trace) {                      // clip the tile to the selection (its marsh polygons, then the drawn shape); false when the tile lies wholly outside
+    if (!cl) return true;
+    function clipTo(set) { var any = false; ctx.beginPath(); set.forEach(function (poly) { var b = poly.bbox; if (b[2] < F.X0 || b[0] > F.X1 || b[3] < F.Y0 || b[1] > F.Y1) return; any = true; poly.rings.forEach(trace); }); if (any) ctx.clip('nonzero'); return any; }
+    return clipTo(cl.polys) && (!cl.clip || clipTo(cl.clip));
+  }
+  function drawTile(ctx, coords, T, dpr, recs, g, lut, m, cl) {
+    var F = frame(coords, T, dpr), f = F.f, W = F.W, H = W, z = F.z, trace = tracer(ctx, F);
     var lw = z >= 18 ? 0 : z === 17 ? 0.6 * dpr : dpr;      // hairline stroke where a channel is narrower than a pixel, so the layer stays visible zoomed out
     var padU = (Math.max(lw, 1) + 1) / f, hit = [];
-    for (var i = 0; i < recs.length; i++) { if (!shown(recs[i])) continue; var b = recs[i].bbox; if (b[2] < X0 - padU || b[0] > X1 + padU || b[3] < Y0 - padU || b[1] > Y1 + padU) continue; hit.push(recs[i]); }
-    if (!hit.length) return;
-    function trace(xy) {                                      // ring in tile device pixels; vertices closer than half a pixel to the last one are skipped
-      var n = xy.length / 2, lx = NaN, ly = NaN, started = false;
-      for (var q = 0; q < n; q++) { var X = (xy[2 * q] - X0) * f, Y = (xy[2 * q + 1] - Y0) * f; if (started && q < n - 1 && Math.abs(X - lx) < 0.5 && Math.abs(Y - ly) < 0.5) continue; if (!started) { ctx.moveTo(X, Y); started = true; } else ctx.lineTo(X, Y); lx = X; ly = Y; }
-      ctx.closePath();
-    }
+    for (var i = 0; i < recs.length; i++) { if (!shown(recs[i])) continue; var b = recs[i].bbox; if (b[2] < F.X0 - padU || b[0] > F.X1 + padU || b[3] < F.Y0 - padU || b[1] > F.Y1 + padU) continue; hit.push(recs[i]); }
+    if (!hit.length || !clipTile(ctx, F, cl, trace)) return;
     if (!g) {                                                 // class colours, as the Pool Viewer's flat fills: one path per class, a darker outline (a hairline keeps thin channels visible zoomed out)
       var groups = {};
       hit.forEach(function (rec) { var c = classColor(rec); (groups[c] = groups[c] || { fill: c, dark: classDark(rec), recs: [] }).recs.push(rec); });
@@ -161,9 +209,9 @@
       return;
     }
     var img = ctx.createImageData(W, H), px = img.data, cols = new Int32Array(W), step = 2 * m / 256;   // 1. the slope raster over the tile, nearest 30 m cell per device pixel
-    for (i = 0; i < W; i++) { var c = Math.floor(((x0 + (i + 0.5) / dpr) / world * 360 - 180 - g.xmin) / g.pixelWidth); cols[i] = (c >= 0 && c < g.width) ? c : -1; }
+    for (i = 0; i < W; i++) { var c = Math.floor(((F.x0 + (i + 0.5) / dpr) / F.world * 360 - 180 - g.xmin) / g.pixelWidth); cols[i] = (c >= 0 && c < g.width) ? c : -1; }
     for (var j = 0; j < H; j++) {
-      var lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y0 + (j + 0.5) / dpr) / world))) * 180 / Math.PI;
+      var lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (F.y0 + (j + 0.5) / dpr) / F.world))) * 180 / Math.PI;
       var r = Math.floor((g.ymax - lat) / g.pixelHeight); if (r < 0 || r >= g.height) continue; var row = g.values[0][r];
       for (i = 0; i < W; i++) { c = cols[i]; if (c < 0) continue; var v = row[c]; if (v === null || v === undefined || !isFinite(v)) continue; var li = Math.max(0, Math.min(255, Math.floor((v + m) / step))) * 4, o = (j * W + i) * 4; px[o] = lut[li]; px[o + 1] = lut[li + 1]; px[o + 2] = lut[li + 2]; px[o + 3] = 255; }
     }
@@ -177,19 +225,38 @@
       else { ctx.strokeStyle = 'rgba(110,110,110,0.9)'; ctx.lineWidth = Math.max(lw, 0.8 * dpr); ctx.stroke(); }
     });
   }
-  var ChannelLayer = L.GridLayer.extend({
-    initialize: function (recs, g, lut, m, opts) { L.GridLayer.prototype.initialize.call(this, opts); this._recs = recs; this._g = g || null; this._lut = lut; this._m = m; },
+  function circleMark(latlng, radiusM, color) {               // a circle of the click radius in zoom-22 units (Mercator scale at the click's latitude)
+    var X = toX(latlng.lng), Y = toY(latlng.lat), r = radiusM * W22 / (2 * Math.PI * 6378137 * Math.cos(latlng.lat * Math.PI / 180));
+    return { circle: [X, Y, r], bbox: [X - r, Y - r, X + r, Y + r], color: color };
+  }
+  function drawMarks(ctx, coords, T, dpr, marks, cl) {       // highlights of chosen polygons (or the click circle of a huge one), cut to the selection like the layer: mono = glowing cyan outline (as MM.glowLayer), multi = the entry's colour
+    var F = frame(coords, T, dpr), trace = tracer(ctx, F), padU = 12 * dpr / F.f, hit = [];
+    marks.forEach(function (mk) { var b = mk.circle ? mk.bbox : mk.rec.bbox; if (b[2] < F.X0 - padU || b[0] > F.X1 + padU || b[3] < F.Y0 - padU || b[1] > F.Y1 + padU) return; hit.push(mk); });
+    if (!hit.length || !clipTile(ctx, F, cl, trace)) return;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    hit.forEach(function (mk) {
+      ctx.beginPath();
+      if (mk.circle) { ctx.arc((mk.circle[0] - F.X0) * F.f, (mk.circle[1] - F.Y0) * F.f, mk.circle[2] * F.f, 0, 2 * Math.PI); ctx.globalAlpha = 0.15; ctx.fillStyle = mk.color; ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = mk.color; ctx.lineWidth = 3 * dpr; ctx.stroke(); return; }
+      mk.rec.parts.forEach(function (p) { trace(p.outer); p.holes.forEach(trace); });
+      if (mk.glow) { ctx.strokeStyle = 'rgba(0,229,255,0.35)'; ctx.lineWidth = 8 * dpr; ctx.stroke(); ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 2 * dpr; ctx.stroke(); }
+      else { ctx.globalAlpha = 0.375; ctx.fillStyle = mk.color; ctx.fill('evenodd'); ctx.globalAlpha = 1; ctx.strokeStyle = mk.color; ctx.lineWidth = 3 * dpr; ctx.stroke(); }
+    });
+  }
+  var TileLayer = L.GridLayer.extend({                          // canvas tiles painted by a function of (ctx, coords, tileSize, dpr)
+    initialize: function (draw, opts) { L.GridLayer.prototype.initialize.call(this, opts); this._draw = draw; },
     createTile: function (coords) {
       var size = this.getTileSize(), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(size.x * dpr);
       var tile = document.createElement('canvas'); tile.width = W; tile.height = W; tile.style.width = size.x + 'px'; tile.style.height = size.y + 'px';
-      try { drawTile(tile.getContext('2d'), coords, size.x, dpr, this._recs, this._g, this._lut, this._m); } catch (e) { console.warn('channel tile', coords, e); }
+      try { this._draw(tile.getContext('2d'), coords, size.x, dpr); } catch (e) { console.warn('channel tile', coords, e); }
       return tile;
     }
   });
+  function channelLayer(recs, g, lut, m) { var cl = selClip(); return new TileLayer(function (ctx, coords, T, dpr) { drawTile(ctx, coords, T, dpr, recs, g, lut, m, cl); }, { tileSize: 256, opacity: C.opacity, zIndex: 5, updateWhenZooming: false, keepBuffer: 2 }); }
+  function markLayer(marks) { var cl = selClip(); return new TileLayer(function (ctx, coords, T, dpr) { drawMarks(ctx, coords, T, dpr, marks, cl); }, { tileSize: 256, zIndex: 6, updateWhenZooming: false, keepBuffer: 2 }); }
   function ringContains(xy, X, Y) { var inside = false, n = xy.length / 2; for (var i = 0, j = n - 1; i < n; j = i++) { var xi = xy[2 * i], yi = xy[2 * i + 1], xj = xy[2 * j], yj = xy[2 * j + 1]; if ((yi > Y) !== (yj > Y) && X < (xj - xi) * (Y - yi) / (yj - yi) + xi) inside = !inside; } return inside; }
   function ringDistance(xy, X, Y) { var best = Infinity, n = xy.length / 2; for (var i = 0; i < n - 1; i++) { var ax = xy[2 * i], ay = xy[2 * i + 1], dx = xy[2 * i + 2] - ax, dy = xy[2 * i + 3] - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((X - ax) * dx + (Y - ay) * dy) / L2)) : 0; var ex = ax + t * dx - X, ey = ay + t * dy - Y, d = ex * ex + ey * ey; if (d < best) best = d; } return Math.sqrt(best); }
-  function hitTest(latlng) {                                  // the channel under the click: inside wins (smallest first), else the outline within HIT_PX screen pixels
-    if (!C.polys) return null; var tol = HIT_PX / Math.pow(2, map.getZoom() - 22), X = toX(latlng.lng), Y = toY(latlng.lat);
+  function hitTest(latlng) {                                  // the channel under the click: inside wins (smallest first), else the outline within HIT_PX screen pixels; nothing outside the selection (what is drawn)
+    if (!C.polys || !MM.inSelection(latlng.lng, latlng.lat)) return null; var tol = HIT_PX / Math.pow(2, map.getZoom() - 22), X = toX(latlng.lng), Y = toY(latlng.lat);
     var best = null, bestInside = false, bestD = Infinity;
     C.polys.forEach(function (rec) {
       if (!shown(rec)) return; var b = rec.bbox; if (X < b[0] - tol || X > b[2] + tol || Y < b[1] - tol || Y > b[3] + tol) return;
@@ -201,21 +268,23 @@
     return best;
   }
 
-  // ---------- series: mean of the 30 m cube pixels under a channel ----------
+  // ---------- series: mean of the 30 m cube pixels under a channel, inside the selection ----------
   function haveMap() { if (C.have) return C.have; var h = {}, idx = S.cubeIndex || {}; Object.keys(idx).forEach(function (t) { h[t] = {}; (idx[t].blocks || []).forEach(function (bb) { h[t][bb[0] + '_' + bb[1]] = 1; }); }); C.have = h; return h; }
   function extentM(rec) { var a = MM.toUtm(lonOf(rec.bbox[0]), latOf(rec.bbox[1])), b = MM.toUtm(lonOf(rec.bbox[2]), latOf(rec.bbox[3])); return [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])]; }
   function tooBig(rec) { var e = extentM(rec); return (Math.ceil(e[0] / BLOCK_M) + 1) * (Math.ceil(e[1] / BLOCK_M) + 1) > MAX_BLOCKS; }
   function nearBox(around, margin) { var dLat = (around.r + margin) / 111320, dLon = dLat / Math.cos(around.lat * Math.PI / 180); return [around.lon - dLon, around.lat - dLat, around.lon + dLon, around.lat + dLat]; }
-  function channelPixels(rec, around) {                       // cells with their centre inside the polygon, plus the cells its outline passes through (every STEP_M, as the ditch lines); around = {E, N, r, lon, lat}: only cells within r metres of that point
-    var have = haveMap(), seen = {}, byBlock = {}, centres = [], nb = around ? nearBox(around, 60) : null;
+  function channelPixels(rec, around) {                       // cells with their centre inside the polygon, plus the cells its outline passes through (every STEP_M, as the ditch lines), inside the selection; around = {E, N, r, lon, lat}: only cells within r metres of that point
+    var have = haveMap(), seen = {}, byBlock = {}, centres = [], nb = around ? nearBox(around, 60) : null, gm = null;
+    try { gm = MM.selectionMask('Landsat'); } catch (e) { gm = null; }   // the selection on the 30 m cube grid (none for a drawn area too large to rasterise: every cell counts then)
     function addUtm(E, N) {
       if (around && Math.hypot(E - around.E, N - around.N) > around.r) return;
       var loc = MM.cubeLocateUtm(E, N, 'Landsat'); var k = loc.tile + ':' + loc.row + ':' + loc.col; if (seen[k]) return; seen[k] = 1;
+      if (gm && !gm.inside(E, N)) return;
       if (!have[loc.tile] || !have[loc.tile][Math.floor(loc.row / 8) + '_' + Math.floor(loc.col / 8)]) return;
       (byBlock[loc.block] = byBlock[loc.block] || []).push({ row: loc.row, col: loc.col }); centres.push([Math.floor(E / 30) * 30 + 15, Math.floor(N / 30) * 30 + 15]);
     }
     var geom = geometryOf(rec);
-    try { var gm = MM.gridMask(MM.ringsOf(geom), null, 30); var bb = MM.cubePixelsInMask(gm, 'Landsat').byBlock; Object.keys(bb).forEach(function (k) { bb[k].forEach(function (q) { addUtm(q.E, q.N); }); }); } catch (e) {}
+    try { var gmask = MM.gridMask(MM.ringsOf(geom), null, 30); var bb = MM.cubePixelsInMask(gmask, 'Landsat').byBlock; Object.keys(bb).forEach(function (k) { bb[k].forEach(function (q) { addUtm(q.E, q.N); }); }); } catch (e) {}
     rec.flat.forEach(function (part) { part.forEach(function (flat) {
       var u = []; for (var k = 0; k < flat.length; k += 2) u.push(nb && (flat[k] < nb[0] || flat[k] > nb[2] || flat[k + 1] < nb[1] || flat[k + 1] > nb[3]) ? null : MM.toUtm(flat[k], flat[k + 1]));   // far vertices of a huge polygon are not even projected
       for (var i = 0; i < u.length - 1; i++) { if (!u[i] || !u[i + 1]) continue; var dx = u[i + 1][0] - u[i][0], dy = u[i + 1][1] - u[i][1], n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / STEP_M)); for (var j = 0; j <= n; j++) addUtm(u[i][0] + dx * j / n, u[i][1] + dy * j / n); }
@@ -225,15 +294,17 @@
   function aroundClick(rec, latlng) {                         // for a polygon too big to average whole: the click point and radius; null otherwise
     if (!latlng || !tooBig(rec)) return null; var u = MM.toUtm(latlng.lng, latlng.lat); return { E: u[0], N: u[1], r: CLICK_RADIUS_M, lon: latlng.lng, lat: latlng.lat };
   }
-  function swipeGeometry(rec, around) {                       // the outline near the click as open paths (a huge polygon's whole outline would be slow to draw every frame); the polygon itself otherwise
-    if (!around) return geometryOf(rec);
-    var nb = nearBox({ lon: around.lon, lat: around.lat, r: SWIPE_BOX_M / 2 }, 30), lines = [];
+  function swipeGeometry(rec, latlng) {                       // the polygon's outline inside the imagery box (and inside the selection) as open paths; a ring wholly inside stays a closed ring
+    var nb = nearBox({ lon: latlng.lng, lat: latlng.lat, r: SWIPE_BOX_M / 2 }, 30), lines = [];
     rec.flat.forEach(function (part) { part.forEach(function (flat) {
-      var run = [];
-      for (var k = 0; k < flat.length; k += 2) { var inside = flat[k] >= nb[0] && flat[k] <= nb[2] && flat[k + 1] >= nb[1] && flat[k + 1] <= nb[3]; if (inside) run.push([flat[k], flat[k + 1]]); else { if (run.length > 1) lines.push(run); run = []; } }
+      var n = flat.length / 2, inb = new Uint8Array(n), start = -1;
+      for (var k = 0; k < n; k++) { var lo = flat[2 * k], la = flat[2 * k + 1]; inb[k] = (lo >= nb[0] && lo <= nb[2] && la >= nb[1] && la <= nb[3] && MM.inSelection(lo, la)) ? 1 : 0; if (!inb[k] && start < 0) start = k; }
+      if (start < 0) { var ring = []; for (k = 0; k < n; k++) ring.push([flat[2 * k], flat[2 * k + 1]]); ring.push(ring[0]); lines.push(ring); return; }
+      var run = [];                                           // runs of consecutive inside vertices, scanned from an outside vertex so no run is split at the ring's seam
+      for (var i = 0; i <= n; i++) { k = (start + i) % n; if (inb[k]) run.push([flat[2 * k], flat[2 * k + 1]]); else { if (run.length > 1) lines.push(run); run = []; } }
       if (run.length > 1) lines.push(run);
     }); });
-    return lines.length ? { type: 'MultiLineString', coordinates: lines } : { type: 'Point', coordinates: [around.lon, around.lat] };
+    return lines.length ? { type: 'MultiLineString', coordinates: lines } : { type: 'Point', coordinates: [latlng.lng, latlng.lat] };
   }
   function channelSeries(rec, latlng) {                       // {pts, nImages, pixels, rasterMean, rasterN, around}; the raster mean only when the fill's raster of this index is loaded
     return MM.cubeReady().then(function () {
@@ -247,7 +318,7 @@
   function kindWord(rec) { return rec.cls === 'ditch' ? 'ditch' : 'channel'; }
   function channelName(rec) { return (rec.cls === 'ditch' ? 'Ditch ' : 'Channel ') + rec.id; }
   function probShort(rec) { return (rec.prob === null || rec.prob === undefined) ? '' : ', ditch score ' + rec.prob.toFixed(2); }
-  function probLines(rec) {                                   // classed layer: the class and the snap model's ditch score (see build_channel_viewer_data.py)
+  function probLines(rec) {                                   // the class and the snap model's ditch score (see build_channel_viewer_data.py)
     if (!rec.cls) return [];
     if (rec.prob === null || rec.prob === undefined) return [el('div', 'pv-h lg', 'Class: ' + rec.cls + ' | Ditch score: not scored'),
       el('div', 'pv-note', '(No centerline stretch under this part: ' + (rec.cls === 'channel' ? 'channel throughout by the width rule (wider than 5 m), or too small to thin to a centerline' : 'too small to thin to a centerline, or its stretches fall in a neighbouring part') + ')')];
@@ -256,16 +327,16 @@
     return [el('div', 'pv-h lg', 'Class: ' + rec.cls + ' | Ditch score: ' + rec.prob.toFixed(2)),
       el('div', 'pv-note', '(Probability of a ditch from the model trained on the snapped digitized ditch lines, ' + how + '. A part under a snapped ditch line is a ditch whatever its score; elsewhere a ditch at 0.50 or more; a channel crossing a ditch stays channel.)')];
   }
-  function loadedText(recs) {                                 // status line: counts by class for the classed layer, with what the toggles hide
-    var n = recs.length; if (!hasClasses()) return n.toLocaleString() + ' ' + layerLabel() + ' channel' + (n === 1 ? '' : 's') + ' loaded';
+  function loadedText(recs) {                                 // status line: counts by class, with what the toggles hide
+    var n = recs.length; if (!hasClasses()) return n.toLocaleString() + ' channel' + (n === 1 ? '' : 's') + ' loaded';
     var nd = 0; recs.forEach(function (r) { if (r.cls === 'ditch') nd++; }); var nc = n - nd;
-    var s = nd.toLocaleString() + ' ditch' + (nd === 1 ? '' : 'es') + ' and ' + nc.toLocaleString() + ' channel' + (nc === 1 ? '' : 's') + ' loaded';
+    var s = nd.toLocaleString() + ' ditch' + (nd === 1 ? '' : 'es') + ' and ' + nc.toLocaleString() + ' channel' + (nc === 1 ? '' : 's') + ' in the selected area';
     if (!C.classes.ditch && !C.classes.channel) s += '; none shown (tick Ditches or Channels)'; else if (!C.classes.ditch) s += '; showing channels only'; else if (!C.classes.channel) s += '; showing ditches only';
     return s;
   }
   function applyClasses() { if (MM.layers.tool.channels) MM.layers.tool.channels.redraw(); if (S.step === 4 && C.polys && C.polys.length && ui.status) setStatus(ui.status, loadedText(C.polys), 'green'); }
   function splitWord(rec) { return rec.split + (SPLIT_WORDS[rec.split] ? ' (' + SPLIT_WORDS[rec.split] + ')' : ''); }
-  function provenance() { var li = layerInfo(); return 'Channel polygons: MassMarsh channel models (W. Speiser, UMass, 2026). ' + (li ? li.description : '') + ' Read the model split before comparing marshes: most of the state is marsh the models trained on; only validation and test marshes show the models on ground they have not seen. Colours: green = tidal channel, red = ditch (the class of each polygon part; a layer without classes is all channel); with the trend raster fill on, the Landsat ' + S.opts.index + ' slope raster of the Raster Inspector, clipped to each channel.'; }
+  function provenance() { var li = layerInfo(); return 'Channel polygons: MassMarsh channel models (W. Speiser, UMass, 2026). ' + (li ? li.description : '') + ' Read the model split before comparing marshes: most of the state is marsh the models trained on; only validation and test marshes show the models on ground they have not seen. The polygons are cut to the selected marsh units: a channel that continues beyond the selection ends at its edge, and the time series of a channel uses only its Landsat pixels inside the selection. The imagery swipe shows a ' + SWIPE_BOX_M + ' m box around the click. Colours: green = tidal channel, red = ditch (the class of each polygon part); with the trend raster fill on, the Landsat ' + S.opts.index + ' slope raster of the Raster Inspector, clipped to each channel.'; }
 
   // ---------- Step 2 / 3 ----------
   function header0() { MM.clearSide(); MM.titlePanel('Channel Viewer', 'experimental'); MM.addSwitcher('channel_viewer'); S.activeTool = 'channel_viewer'; }
@@ -273,7 +344,7 @@
     clearTool(); header0();
     add(el('div', 'pv-step', 'Step 2: Choose Analysis Type'));
     add(el('div', 'pv-h', 'Select how you would like to analyze channels and ditches:'));
-    add(el('div', 'pv-small', 'Tidal channels (green) and ditches (red) extracted from the 2021 lidar by the MassMarsh channel models and told apart by the digitized ditch lines and a model trained on them. Click one for its Landsat time series, trend, statistics and aerial imagery.'));
+    add(el('div', 'pv-small', 'Tidal channels (green) and ditches (red) extracted from the 2021 lidar by the MassMarsh channel models and told apart by the digitized ditch lines and a model trained on them, cut to the marsh units you selected. Click one for its Landsat time series, trend, statistics and the aerial imagery around the click.'));
     add(el('div', 'pv-h lg', 'Mono-Analysis'));
     add(el('div', 'pv-small', 'Analyze channels and ditches one at a time. Click on an individual channel or ditch to view detailed time series, statistics, and trends.'));
     var b1 = add(button('Mono-Analysis', function () { S.step = 3; showSettings('mono'); })); b1.style.width = '150px';
@@ -291,17 +362,15 @@
     add(el('div', 'pv-h lg', kind === 'mono' ? 'Configure Analysis Settings:' : 'Multi-Analysis Settings:'));
     add(el('div', 'pv-p', 'Satellite:')); var satSel = add(MM.select([['Landsat (30m, 1984-Current)', 'Landsat'], ['Sentinel-2 (20m, 2015-Current)', 'Sentinel-2', true]], 'Landsat', '280px'));
     add(el('div', 'pv-p', 'Index/Band:')); var idxSel = add(MM.select([['Water Index (MNDWI)', 'MNDWI'], ['Water + Veg. Index (NDWI)', 'NDWI'], ['Vegetation Index (NDVI)', 'NDVI']], S.opts.index || 'MNDWI', '280px')); MM.limitIndexes(satSel, idxSel);
-    add(el('div', 'pv-note', 'The time series of a channel or ditch is the mean of this index over the Landsat pixels under it, from the pixel cube. The map shows tidal channels green and ditches red; a fill with the Landsat trend raster of the index can be switched on on the next page.'));
+    add(el('div', 'pv-note', 'The time series of a channel or ditch is the mean of this index over the Landsat pixels under it (inside the selected marsh), from the pixel cube. The map shows tidal channels green and ditches red, cut to the selected marsh units; a fill with the Landsat trend raster of the index can be switched on on the next page.'));
     add(el('div', 'pv-p', 'Season (time series):')); var seaSel = add(MM.select([[MM.SEASONS.all.label, 'all'], [MM.SEASONS.summer.label, 'summer']], S.opts.season.key, '280px'));
-    add(el('div', 'pv-p', 'Channel layer:')); var laySel = add(MM.select(layerOptions(), C.layer, '280px'));
-    add(el('div', 'pv-note', 'Channels and ditches (lidar 2021): the merged 2021 lidar channels cut into ditch and tidal-channel parts, each with its ditch score (the default). Lidar Extracted and NAIP 2021: the raw channel polygons of one lidar model and one imagery model, without classes. The layer can also be switched on the next page.'));
     thin();
-    var go = add(button(kind === 'mono' ? 'Initiate' : 'Initiate Multi-Analysis', function () { C.layer = laySel.value; S.opts.satellite = 'Landsat'; S.opts.index = idxSel.value; S.opts.season = MM.SEASONS[seaSel.value]; C.chartSeason = S.opts.season.key; S.step = 4; if (kind === 'mono') initiateMono(); else initiateMulti(); })); go.style.width = kind === 'mono' ? '120px' : '160px';
+    var go = add(button(kind === 'mono' ? 'Initiate' : 'Initiate Multi-Analysis', function () { S.opts.satellite = 'Landsat'; S.opts.index = idxSel.value; S.opts.season = MM.SEASONS[seaSel.value]; C.chartSeason = S.opts.season.key; S.step = 4; if (kind === 'mono') initiateMono(); else initiateMulti(); })); go.style.width = kind === 'mono' ? '120px' : '160px';
     add(button('← Back', function () { showAnalysisChoice(); }, 'pv-back'));
   }
 
   // ---------- layer loading and drawing ----------
-  function classLegend() {                                    // on the map, like the Pool Viewer's legend: a swatch per class of the layer
+  function classLegend() {                                    // on the map, like the Pool Viewer's legend: a swatch per class
     var box = el('div'); box.appendChild(el('div', 'pv-h', 'Legend:'));
     (hasClasses() ? ['channel', 'ditch'] : ['channel']).forEach(function (k) {
       var row = el('div'); row.style.cssText = 'display:flex;align-items:center;gap:6px;margin:2px 0';
@@ -314,7 +383,7 @@
     MM.removeToolLayer('channels'); if (!C.polys || !C.polys.length) return;
     var g = (C.rasterFill && rasterCurrent()) ? C.raster : null, m = g ? C.stretch[1] : 0;
     if (g) C.grey = flagData(C.polys, g); else C.grey = 0;
-    MM.addToolLayer('channels', new ChannelLayer(C.polys, g, g ? C.lut : null, m, { tileSize: 256, opacity: C.opacity, zIndex: 5, updateWhenZooming: false, keepBuffer: 2 }));
+    MM.addToolLayer('channels', channelLayer(C.polys, g, g ? C.lut : null, m));
     if (g) {
       MM.legendBlock(ui.legend, MM.PALETTES[S.opts.index], -m, m, MM.LABELS[S.opts.index]);
       if (ui.stretch) { ui.stretch.style.display = ''; ui.stretch.textContent = 'Stretch: ' + (-m).toFixed(4) + ' to ' + m.toFixed(4) + ' (' + C.nMarsh.toLocaleString() + ' marsh pixels in the selection)'; }
@@ -333,16 +402,14 @@
     setStatus(ui.status, 'Loading channels...', '#888', true); ui.prompt.style.display = 'none'; if (ui.note) ui.note.textContent = ''; if (ui.stretch) ui.stretch.style.display = 'none';
     MM.removeToolLayer('channels'); C.polys = null; MM.mapLegend(null);
     loadIndex().then(function () {
-      if (!layerInfo()) throw new Error('layer ' + C.layer + ' is not on the server');
-      if (ui.layerSel && ui.layerSel.value !== C.layer) ui.layerSel.value = C.layer;
+      if (!layerInfo()) throw new Error('the channels-and-ditches layer is not on the server');
       if (ui.classRow) ui.classRow.style.display = hasClasses() ? '' : 'none';
       if (!(sel.complexIds || []).length) { setStatus(ui.status, 'No marsh units in this area: channels are filed by marsh complex, so draw over or select marsh units.', '#c00'); return; }
       return selectionChannels(function (d, n, bytes) { if (req === C.loadReq) setStatus(ui.status, 'Loading channels: file ' + d + ' of ' + n + (bytes ? ' (' + (bytes / 1e6).toFixed(1) + ' MB in all)' : '') + '...', '#888', true); }).then(function (recs) {
         if (req !== C.loadReq) return;
-        if (!recs.length) { setStatus(ui.status, 'No ' + layerLabel() + ' channels in this area.', '#c00'); C.polys = []; return; }
-        var bb = sel.bbox.slice(); recs.forEach(function (r) { var lo = lonOf(r.bbox[0]), hi = lonOf(r.bbox[2]), la1 = latOf(r.bbox[3]), la2 = latOf(r.bbox[1]); if (lo < bb[0]) bb[0] = lo; if (hi > bb[2]) bb[2] = hi; if (la1 < bb[1]) bb[1] = la1; if (la2 > bb[3]) bb[3] = la2; });
-        C.rasterBbox = bb; var rasterErr = null;
-        var ready = C.rasterFill ? (setStatus(ui.status, 'Loading the ' + S.opts.index + ' slope raster...', '#888', true), loadRaster(bb).catch(function (e) { rasterErr = e; C.rasterFill = false; if (ui.rasterCb) ui.rasterCb.checked = false; })) : Promise.resolve();
+        if (!recs.length) { setStatus(ui.status, 'No channels or ditches in this area.', '#c00'); C.polys = []; return; }
+        C.rasterBbox = padBbox(sel.bbox, RASTER_PAD_M); var rasterErr = null;   // the raster window is the selection only: the drawing is cut to it
+        var ready = C.rasterFill ? (setStatus(ui.status, 'Loading the ' + S.opts.index + ' slope raster...', '#888', true), loadRaster(C.rasterBbox).catch(function (e) { rasterErr = e; C.rasterFill = false; if (ui.rasterCb) ui.rasterCb.checked = false; })) : Promise.resolve();
         return ready.then(function () {
           if (req !== C.loadReq) return;
           C.polys = recs; drawLayer();
@@ -356,8 +423,6 @@
   function header(modeLabel) {
     ui = {}; header0();
     add(el('div', 'pv-h', modeLabel)); add(el('div', 'pv-small', 'Satellite: Landsat | Index: ' + S.opts.index + ' | Season: ' + S.opts.season.label));
-    var row = add(el('div', 'pv-row')); row.appendChild(el('span', 'pv-small', 'Channel layer:')); ui.layerSel = MM.select(layerOptions(), C.layer, '200px'); row.appendChild(ui.layerSel);
-    ui.layerSel.addEventListener('change', function () { C.layer = ui.layerSel.value; if (S.step === 4 && C.onClick) loadChannels(C.onClick); });
     ui.classRow = add(el('div', 'pv-row')); ui.classRow.appendChild(el('span', 'pv-small', 'Show:')); ui.classRow.style.display = hasClasses() ? '' : 'none';
     CLASSES.forEach(function (c) { var lab = el('label', 'pv-check'); var cb = el('input'); cb.type = 'checkbox'; cb.checked = C.classes[c[0]] !== false; cb.addEventListener('change', function () { C.classes[c[0]] = cb.checked; applyClasses(); }); lab.appendChild(cb); lab.appendChild(document.createTextNode(c[1])); ui.classRow.appendChild(lab); });
     var rr = add(el('div', 'pv-row')); var rl = el('label', 'pv-check'); ui.rasterCb = el('input'); ui.rasterCb.type = 'checkbox'; ui.rasterCb.checked = C.rasterFill; ui.rasterCb.addEventListener('change', function () { setRasterFill(ui.rasterCb.checked); });
@@ -371,13 +436,13 @@
   // ---------- Mono ----------
   function initiateMono() {
     header('Mono-Analysis Mode');
-    ui.prompt = add(el('div', 'pv-prompt', 'Click on a channel or ditch to see its time series')); ui.prompt.style.display = 'none';
+    ui.prompt = add(el('div', 'pv-prompt', 'Click on a channel or ditch to see its time series and the aerial imagery around the click')); ui.prompt.style.display = 'none';
     thin();
     var holder = add(el('div'));
     C.panel = MM.seriesPanel(holder, { pointColor: '#2196F3', seriesLabel: 'Channel mean', clickWord: 'a channel or ditch',
       titleFn: function (k) { var sw = chartSeason() === 'summer' ? ', summer' : ''; var w = C.last && C.last.rec.cls === 'ditch' ? 'Ditch' : 'Channel'; return k === 'main' ? w + ' Mean ' + S.opts.index + ' Time Series (Landsat 5-9' + sw + ')' : k === 'bp' ? S.opts.index + ' with Custom Breakpoints (Landsat 5-9' + sw + ')' : S.opts.index + ' with Change Point (Landsat 5-9' + sw + ')'; },
       captionFn: scenesCaption });
-    ui.swipe = add(el('div')); ui.swipe.style.margin = '10px 0';         // oldest vs newest imagery swipe of the selected channel (under the change point section), as the Pool Viewer
+    ui.swipe = add(el('div')); ui.swipe.style.margin = '10px 0';         // oldest vs newest imagery swipe of a box around the click (under the change point section), as the Pool Viewer
     ui.legend = add(el('div')); ui.legend.style.margin = '10px 0';
     MM.citation(provenance());
     add(button('← Change Settings', function () { S.step = 3; showSettings('mono'); }));
@@ -388,18 +453,18 @@
   function monoClick(rec, latlng) {
     if (MM.busy(C) || MM.isDrawing()) return; C.loading = true; C.loadingSince = Date.now(); var req = ++C.reqId; C.last = { rec: rec, latlng: latlng };
     ui.prompt.style.display = 'none'; C.panel.setLoading('Loading ' + kindWord(rec) + ' time series...');
-    var geom = geometryOf(rec), around = aroundClick(rec, latlng); MM.addToolLayer('selected', MM.glowLayer(geom, { weight: 2, glow: 8 }));   // thin glowing cyan outline, like the swipe
-    if (ui.swipe) MM.imagerySwipe(ui.swipe, { geometry: swipeGeometry(rec, around), name: channelName(rec), pad: 30, minBox: 150, center: around ? [around.lon, around.lat] : null, box: around ? SWIPE_BOX_M : 0 });   // the aerial imagery of the pick straight away (channels are thin: at least 150 m of context), whatever the series does
+    MM.addToolLayer('selected', markLayer([{ rec: rec, glow: true }]));   // thin glowing cyan outline of the pick, cut to the selection like the layer
+    if (ui.swipe) MM.imagerySwipe(ui.swipe, { geometry: swipeGeometry(rec, latlng), name: channelName(rec), center: [latlng.lng, latlng.lat], box: SWIPE_BOX_M });   // the aerial imagery of a SWIPE_BOX_M box around the click straight away, whatever the series does (a channel polygon can run for kilometres)
     MM.withTimeout(channelSeries(rec, latlng), 60000).then(function (res) {
       if (req !== C.reqId) return; C.loading = false;
       var pts = MM.seasonFilterKey(res.pts, chartSeason()); var fit = MM.fitSeries(pts); var word = rec.cls === 'ditch' ? 'Ditch' : 'Channel';
       var info = [el('div', 'pv-h lg', word + ' Information'), el('div', 'pv-small', 'Lat: ' + latlng.lat.toFixed(5) + ', Lon: ' + latlng.lng.toFixed(5)),
-        el('div', 'pv-small', channelName(rec) + ' | ' + layerLabel() + ' | Area: ' + (rec.area >= 10000 ? (rec.area / 10000).toFixed(2) + ' ha' : Math.round(rec.area) + ' m²') + ' | Model split: ' + splitWord(rec))].concat(probLines(rec));
+        el('div', 'pv-small', channelName(rec) + ' | Area: ' + (rec.area >= 10000 ? (rec.area / 10000).toFixed(2) + ' ha' : Math.round(rec.area) + ' m²') + ' (whole polygon) | Model split: ' + splitWord(rec))].concat(probLines(rec));
       info.push(el('div', 'pv-h lg', 'Mean ' + S.opts.index + ' Slope: ' + (fit.slope !== null && fit.slope !== undefined ? fit.slope.toFixed(6) + ' /year' : 'n/a'))); info.push(el('div', 'pv-note', '(Least-squares trend of the ' + kindWord(rec) + '-mean series)'));
       if (res.rasterMean !== null) info.push(el('div', 'pv-small', 'Trend raster under the ' + kindWord(rec) + ': mean ' + res.rasterMean.toFixed(6) + ' /year over ' + res.rasterN + ' pixel' + (res.rasterN === 1 ? '' : 's')));
-      info.push(el('div', 'pv-small', 'Valid observations: ' + pts.length + ' | ' + (res.pixels || 0) + ' Landsat pixel' + (res.pixels === 1 ? '' : 's') + ' under the ' + kindWord(rec) + (res.around ? ' within ' + CLICK_RADIUS_M + ' m of the click' : '')));
-      if (res.around) { var ex = extentM(rec); info.push(el('div', 'pv-note', '(This ' + kindWord(rec) + ' polygon spans ' + (Math.max(ex[0], ex[1]) / 1000).toFixed(1) + ' km, too much to average whole: the series and trend are of its Landsat pixels within ' + CLICK_RADIUS_M + ' m of the click, and the imagery shows a ' + SWIPE_BOX_M + ' m box there. Click elsewhere on it for another stretch.)')); }
-      if (!pts.length) { C.panel.showError(info, MM.cubeAvailable('Landsat') ? 'No time series data under this ' + kindWord(rec) + '.' : 'Time series will appear once the series cube is published to the server.'); return; }
+      info.push(el('div', 'pv-small', 'Valid observations: ' + pts.length + ' | ' + (res.pixels || 0) + ' Landsat pixel' + (res.pixels === 1 ? '' : 's') + ' under the ' + kindWord(rec) + (res.around ? ' within ' + CLICK_RADIUS_M + ' m of the click' : '') + ', inside the selected area'));
+      if (res.around) { var ex = extentM(rec); info.push(el('div', 'pv-note', '(This ' + kindWord(rec) + ' polygon spans ' + (Math.max(ex[0], ex[1]) / 1000).toFixed(1) + ' km, too much to average whole: the series and trend are of its Landsat pixels within ' + CLICK_RADIUS_M + ' m of the click. Click elsewhere on it for another stretch.)')); }
+      if (!pts.length) { C.panel.showError(info, MM.cubeAvailable('Landsat') ? 'No time series data under this ' + kindWord(rec) + ' inside the selected area.' : 'Time series will appear once the series cube is published to the server.'); return; }
       C.panel.setSeries(pts, info, res.nImages, { season: chartSeason(), lat: latlng.lat, onSeason: function (k) { C.chartSeason = k; if (C.last) monoClick(C.last.rec, C.last.latlng); } });
     }).catch(function (e) { if (req !== C.reqId) return; C.loading = false; C.panel.showError([el('div', 'pv-h lg', (rec.cls === 'ditch' ? 'Ditch' : 'Channel') + ' Information')], 'Error loading time series: ' + e.message); });
   }
@@ -425,16 +490,16 @@
   function multiClick(rec, latlng) {
     if (MM.busy(C) || MM.isDrawing()) return;
     if (C.multi.length >= MAX_MULTI) return setStatus(ui.status, 'Maximum of ' + MAX_MULTI + ' channels; remove one to add another.', '#c00');
-    var key = 'channel:' + C.layer + ':' + rec.id;
+    var key = 'channel:' + rec.id;
     if (C.multi.some(function (m) { return m.key === key; })) return setStatus(ui.status, channelName(rec) + ' is already selected.', '#c00');
     var id = C.multiNext++; var color = MM.MULTI_COLORS[(id - 1) % MM.MULTI_COLORS.length];
     var around = aroundClick(rec, latlng); if (around) key += ':' + around.E.toFixed(0) + ':' + around.N.toFixed(0);   // a huge polygon can be in the comparison several times, one stretch per click
     var entry = { id: id, key: key, color: color, title: 'Channel ' + id, rec: rec, around: around, loading: true, pts: null, fit: null };
-    MM.addToolLayer(key, around ? L.circle(latlng, { radius: CLICK_RADIUS_M, renderer: MM.canvas, interactive: false, color: color, weight: 3, fillColor: color, fillOpacity: 0.15 }) : L.geoJSON(geometryOf(rec), { renderer: MM.canvas, interactive: false, style: { color: color, weight: 3, fillColor: color, fillOpacity: 0.375 } }));
+    MM.addToolLayer(key, markLayer([around ? circleMark(latlng, CLICK_RADIUS_M, color) : { rec: rec, color: color }]));   // the polygon in the entry's colour, or the click circle of a huge one; cut to the selection like the layer
     C.multi.push(entry); C.loading = true; C.loadingSince = Date.now(); renderList(); renderChart();
     MM.withTimeout(channelSeries(rec, latlng), 60000).then(function (res) {
       C.loading = false; entry.loading = false; entry.pts = MM.seasonFilterKey(res.pts, S.opts.season.key); C.nImages = Math.max(C.nImages || 0, res.nImages || 0);
-      if (!entry.pts.length) { removeMulti(entry); return setStatus(ui.status, 'No time series data under ' + channelName(rec) + '.', '#c00'); }
+      if (!entry.pts.length) { removeMulti(entry); return setStatus(ui.status, 'No time series data under ' + channelName(rec) + ' inside the selected area.', '#c00'); }
       entry.fit = MM.fitSeries(entry.pts); renderList(); renderChart();
     }).catch(function (e) { C.loading = false; removeMulti(entry); setStatus(ui.status, 'Error loading channel: ' + e.message, '#c00'); });
   }
@@ -444,7 +509,7 @@
     C.multi.forEach(function (m) {
       var row = el('div', 'pv-pool-row'); var dot = el('span', 'dot', '●'); dot.style.color = m.color; row.appendChild(dot);
       if (m.loading) { var t = el('span', '', 'Channel ' + m.id + ' data loading...'); t.style.cssText = 'font-style:italic;color:#666'; row.appendChild(t); }
-      else row.appendChild(el('span', '', 'Channel ' + m.id + ' (' + layerLabel(m.key.split(':')[1]) + ' ' + channelName(m.rec).toLowerCase() + probShort(m.rec) + (m.around ? ', within ' + CLICK_RADIUS_M + ' m of the click' : '') + '): ' + (m.fit && m.fit.slope !== null && m.fit.slope !== undefined ? 'slope ' + m.fit.slope.toFixed(5) + ' /year' : 'trend not fitted') + ' (' + (m.pts ? m.pts.length : 0) + ' obs)'));
+      else row.appendChild(el('span', '', 'Channel ' + m.id + ' (' + channelName(m.rec).toLowerCase() + probShort(m.rec) + (m.around ? ', within ' + CLICK_RADIUS_M + ' m of the click' : '') + '): ' + (m.fit && m.fit.slope !== null && m.fit.slope !== undefined ? 'slope ' + m.fit.slope.toFixed(5) + ' /year' : 'trend not fitted') + ' (' + (m.pts ? m.pts.length : 0) + ' obs)'));
       row.appendChild(button('✕', function () { removeMulti(m); }, 'x')); ui.list.appendChild(row);
     });
   }
