@@ -49,7 +49,6 @@
   var DATA = MM.DATA.base + 'inundation-viewer/';        // the repo's data folder, relative to the page
   var MDATA = DATA + 'm/';      // tables of the other marshes and the map layers (scripts/build_inundation_viewer_marshes.py)
   var GREAT = 3;                // the Great Marsh (portal complex 3) keeps tables of its own
-  var REGION_ORDER = ['North Shore', 'Boston Harbor', 'South Shore', 'Cape Cod Bay', 'Outer Cape, ocean side', 'Nantucket Sound', 'Buzzards Bay and west', 'Islands'];
   var EPOCH_MS = Date.UTC(1984, 0, 1), DAY_MS = 86400000;
   var MIN_CELL_PX = 5.5;        // the grid appears once a pixel is about 6 screen pixels wide
   var NODE_STEP = 8;            // grid corners are projected exactly every 8 cells and interpolated in between
@@ -116,7 +115,7 @@
 
   // ---------- state ----------
   var S = { sensor: 'landsat', index: 'MNDWI', level: 'obs', colorBy: 'season', months: MONTHS.map(function () { return true; }), yMode: 'fit',
-    basemap: 'img', lag: 'auto', deseason: false, avg3: true, bad: false, fits: {}, cut: null, cell: null, point: null, info: null, series: null, req: 0,
+    lag: 'auto', deseason: false, avg3: true, bad: false, fits: {}, cut: null, cell: null, point: null, info: null, series: null, req: 0,
     marsh: GREAT, overlay: 'none' };
   var INDEX = null;          // data/inundation-viewer/index.json: which sensors have data, datums, build stamp
   var MARSH = null;          // data/inundation-viewer/m/marshes.json: every marsh complex with tables, and its tide station
@@ -148,21 +147,11 @@
   var map = MM.map, canvas = MM.canvas;
   var active = false;        // the tool is on screen: true between start() and clear()
   var session = 0;           // goes up at every start and clear; what was started before is dropped when it comes back
-  // The street map lies over the portal's imagery and place labels while it is chosen (zIndex above both).
-  var streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, zIndex: 6, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' });
   var scaleCtl = L.control.scale({ imperial: false, position: 'bottomright' });
-  function setBase(kind) {
-    S.basemap = kind === 'map' ? 'map' : 'img';
-    if (S.basemap === 'map') { if (!map.hasLayer(streetLayer)) streetLayer.addTo(map); } else if (map.hasLayer(streetLayer)) map.removeLayer(streetLayer);
-    var seg = $('base-seg'), bb = seg ? seg.querySelectorAll('button') : [];        // the Imagery / Street map switch of the panel
-    for (var i = 0; i < bb.length; i++) bb[i].classList.toggle('on', bb[i].dataset.v === S.basemap);
-    if (layers.outline) layers.outline.setStyle(outlineStyle);
-    scheduleGrid();
-  }
-  // cyan is lost on the street map's water; the marsh in use is drawn stronger than the others
+  // the marsh in use is drawn stronger than the others
   function outlineStyle(f) {
     var active = !f || !f.properties || f.properties.id === undefined || f.properties.id === S.marsh;
-    return { color: S.basemap === 'map' ? '#881c1c' : '#00e5ff', weight: active ? 1.5 : 1, opacity: active ? 0.9 : 0.5, fill: false };
+    return { color: '#00e5ff', weight: active ? 1.5 : 1, opacity: active ? 0.9 : 0.5, fill: false };
   }
   var layers = { outline: null, sel: null, selDot: null, hover: null };
 
@@ -263,7 +252,7 @@
         if (!on2 && run >= 0) { seg(c2, run, c2, cj); run = -1; }
       }
     }
-    ctx.lineWidth = 1; ctx.strokeStyle = S.basemap === 'map' ? 'rgba(30,30,30,0.45)' : 'rgba(255,255,255,0.6)'; ctx.stroke();
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.stroke();
   }
 
   // ---------- map layer: the flooding level or the tide delay of every pixel ----------
@@ -310,11 +299,11 @@
     return [((N.X[q] * (1 - u) + N.X[q + 1] * u) * (1 - v) + (N.X[q + N.ni] * (1 - u) + N.X[q + N.ni + 1] * u) * v) * scale - pb.x,
       ((N.Y[q] * (1 - u) + N.Y[q + 1] * u) * (1 - v) + (N.Y[q + N.ni] * (1 - u) + N.Y[q + N.ni + 1] * u) * v) * scale - pb.y];
   }
-  // The pixels without readings: a plain see-through grey, one for each basemap (lighter over the dark imagery, darker
-  // over the pale street map). Measured (OKLab x 100, flat colours over typical ground): 12 to 22 from bare marsh and
-  // water, 23 or more from the street map, but only 8 to 10 from the nearest colour of a layer. So the grey does not
-  // carry the meaning alone: these pixels get no square lines, the legend names them, and the pointer and a click say so.
-  var GAP_WASH = { img: { rgb: [160, 160, 160], alpha: 0.6 }, map: { rgb: [100, 100, 100], alpha: 0.7 } };
+  // The pixels without readings: a plain see-through grey over the imagery. Measured (OKLab x 100, flat colours over
+  // typical ground): 12 to 22 from bare marsh and water, but only 8 to 10 from the nearest colour of a layer. So the
+  // grey does not carry the meaning alone: these pixels get no square lines, the legend names them, and the pointer
+  // and a click say so. (Until 2026-12-08 a street map could be laid under the layers, with a darker grey of its own.)
+  var GAP_WASH = { rgb: [160, 160, 160], alpha: 0.6 };
   // as an image with one pixel per grid cell (the grey where there is no reading), or null
   function gapImage(g, rgb) {
     if (!g.gaps) return null;
@@ -335,7 +324,7 @@
     }
     L.DomUtil.setPosition(ovCanvas, map.containerPointToLayerPoint([0, 0]));
     var ctx = ovCanvas.getContext('2d'); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ovCanvas.width, ovCanvas.height);
-    var ov = cur && S.overlay !== 'none' ? overlayData(cur, S.overlay) : null, wash = GAP_WASH[S.basemap] || GAP_WASH.img, gaps = ov ? gapImage(cur.grid, wash.rgb) : null;
+    var ov = cur && S.overlay !== 'none' ? overlayData(cur, S.overlay) : null, wash = GAP_WASH, gaps = ov ? gapImage(cur.grid, wash.rgb) : null;
     if (!ov || (!ov.canvas && !gaps)) return;
     var g = cur.grid, i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
     [[0, 0], [size.x, 0], [0, size.y], [size.x, size.y]].forEach(function (c) {          // the cells in view
@@ -1197,9 +1186,6 @@
     $('cut').addEventListener('change', function () { var v = parseFloat(this.value); S.cut = isFinite(v) ? v : null; redo(); });
     var ovb = $('ov-seg').querySelectorAll('button');
     for (var o = 0; o < ovb.length; o++) (function (b) { b.addEventListener('click', function () { if (b.disabled || S.overlay === b.dataset.v) return; S.overlay = b.dataset.v; renderToggles(); scheduleGrid(); writeHash(); }); })(ovb[o]);
-    var bsb = $('base-seg').querySelectorAll('button');
-    for (var s2 = 0; s2 < bsb.length; s2++) (function (b) { b.addEventListener('click', function () { if (S.basemap === b.dataset.v) return; setBase(b.dataset.v); writeHash(); }); })(bsb[s2]);
-    $('marsh-sel').addEventListener('change', function () { setMarsh(parseInt(this.value, 10), null, true); });
     $('table-box').addEventListener('toggle', renderTable);
     $('copy-link').addEventListener('click', function () {
       var b = this; writeHash(true);
@@ -1228,27 +1214,19 @@
     return id === GREAT ? !!INDEX.sensors[key] : !!(marshOf[id] && marshOf[id].sensors[key]);
   }
   function km2Text(a) { return a >= 0.1 ? a.toFixed(1) : a >= 0.01 ? a.toFixed(2) : 'under 0.01'; }
-  function buildMarshList() {
-    var sel = $('marsh-sel'); sel.innerHTML = '';
-    if (!MARSH.marshes.length) { var only = el('option', '', 'Great Marsh'); only.value = String(GREAT); sel.appendChild(only); sel.disabled = true; return; }
-    REGION_ORDER.forEach(function (rg) {
-      var ms = MARSH.marshes.filter(function (m) { return m.region === rg; }); if (!ms.length) return;
-      var grp = document.createElement('optgroup'); grp.label = rg;
-      ms.forEach(function (m) { var o = el('option', '', marshName(m.id) + ' (' + km2Text(m.km2) + ' km2)'); o.value = String(m.id); grp.appendChild(o); });
-      sel.appendChild(grp);
-    });
-  }
+  // which marsh is in use and where its water level comes from; a marsh is picked on the map (a click inside its outline)
   function renderMarshNote() {
-    var M = marshOf[S.marsh], st = stationOf(S.marsh), box = $('marsh-note');
-    if (S.marsh === GREAT) box.textContent = 'North Shore, 37.6 km2. Water level: the tide predicted for Plum Island Sound (NOAA 8441241), with the weather effect measured at Boston.';
-    else box.textContent = !M || !st ? '' : M.region + ', ' + km2Text(M.km2) + ' km2. Water level: the tide predicted for ' + st.name + ' (NOAA ' + M.station + ', ' + Math.round(M.station_km) + ' km away), with the weather effect measured at ' +
-      st.gauge.replace(/^NOAA \d+ /, '') + '.';
+    var M = marshOf[S.marsh], st = stationOf(S.marsh), box = $('marsh-note'); if (!box) return;
+    var text = S.marsh === GREAT ? 'North Shore, 37.6 km2. Water level: the tide predicted for Plum Island Sound (NOAA 8441241), with the weather effect measured at Boston.'
+      : !M || !st ? '' : M.region + ', ' + km2Text(M.km2) + ' km2. Water level: the tide predicted for ' + st.name + ' (NOAA ' + M.station + ', ' + Math.round(M.station_km) + ' km away), with the weather effect measured at ' +
+        st.gauge.replace(/^NOAA \d+ /, '') + '.';
+    box.innerHTML = ''; box.appendChild(el('b', '', marshName(S.marsh) + (text ? ': ' : '')));
+    box.appendChild(document.createTextNode(text + (MARSH && MARSH.marshes.length ? ' To look at another marsh, click inside its outline on the map.' : '')));
   }
   // switch to a marsh: its outline, the satellites it has, its tables. fit: move the map to it.
   function setMarsh(id, point, fit) {
     if (id !== GREAT && !marshOf[id]) id = GREAT;
-    S.marsh = id; var M = marshOf[id], sel = $('marsh-sel');
-    if (sel.value !== String(id)) sel.value = String(id);
+    S.marsh = id; var M = marshOf[id];
     if (layers.outline) layers.outline.setStyle(outlineStyle);
     var sat = $('sat-seg').querySelectorAll('button');
     for (var i = 0; i < sat.length; i++) {
@@ -1308,7 +1286,6 @@
     if (/^(season|sat)$/.test(p.get('cb') || '')) out.colorBy = p.get('cb');
     if (/^[01]{12}$/.test(p.get('m') || '')) out.months = p.get('m').split('').map(function (ch) { return ch === '1'; });
     if (/^(fit|fixed)$/.test(p.get('y') || '')) out.yMode = p.get('y');
-    if (/^(img|map)$/.test(p.get('b') || '')) out.basemap = p.get('b');
     if (/^\d{1,3}$/.test(p.get('lag') || '')) out.lag = Math.min(150, parseInt(p.get('lag'), 10));
     if (p.get('ds') === '1') out.deseason = true;
     if (p.get('a3') === '0') out.avg3 = false;
@@ -1342,7 +1319,6 @@
       if (S.colorBy !== 'season') p.set('cb', S.colorBy);
       if (S.months.indexOf(false) >= 0) p.set('m', S.months.map(function (v) { return v ? '1' : '0'; }).join(''));
       if (S.yMode !== 'fit') p.set('y', S.yMode);
-      if (S.basemap !== 'img') p.set('b', S.basemap);
       p.set('c', c.lat.toFixed(5) + ',' + c.lng.toFixed(5)); p.set('z', String(map.getZoom()));
       history.replaceState(null, '', toolUrl('#' + p.toString().replace(/%2C/g, ',')));
     }
@@ -1358,16 +1334,12 @@
 
   // ---------- the tool in the portal ----------
   var listsP = null, outlinesP = null, lastView = null, furniture = [];
-  var FRESH = JSON.stringify({ sensor: S.sensor, index: S.index, level: S.level, colorBy: S.colorBy, months: S.months, yMode: S.yMode, basemap: S.basemap, lag: S.lag,
+  var FRESH = JSON.stringify({ sensor: S.sensor, index: S.index, level: S.level, colorBy: S.colorBy, months: S.months, yMode: S.yMode, lag: S.lag,
     deseason: S.deseason, avg3: S.avg3, bad: S.bad, fits: S.fits, cut: S.cut, marsh: S.marsh, overlay: S.overlay });       // the settings a link starts from
   var PANEL = [
     '<p class="tp-p">Salt marshes of Massachusetts. Every square on the map is one satellite pixel. ',
     'Click a square to see how wet that pixel looked on each clear pass, plotted against the ',
     'water level at the marsh\'s tide station at that moment.</p> ',
-    '<div class="tp-row tp-marsh-row"> ',
-    '<label class="tp-lab" for="iv-marsh-sel">Marsh:</label> ',
-    '<select id="iv-marsh-sel" title="Pick a marsh here, or click inside its outline on the map"></select> ',
-    '</div> ',
     '<div class="tp-note tp-marsh-note" id="iv-marsh-note"></div> ',
     '<div class="tp-h">Satellite</div> ',
     '<div class="tp-seg" id="iv-sat-seg" role="group" aria-label="Satellite"> ',
@@ -1385,7 +1357,6 @@
     '<button type="button" data-v="delay"><b>Tide delay</b><span>minutes behind the tide station</span></button> ',
     '</div> ',
     '<div class="tp-note" id="iv-ov-note"></div> ',
-    '<div class="tp-row tp-base-row"><span class="tp-lab">Background:</span><span class="tp-base" id="iv-base-seg" role="group" aria-label="Background map"><button type="button" data-v="img">Imagery</button><button type="button" data-v="map">Street map</button></span></div> ',
     '<div class="tp-thin navy"></div> ',
     '<div class="tp-prompt" id="iv-prompt">Click a square inside a marsh outline</div> ',
     '<div class="tp-status" id="iv-status"></div> ',
@@ -1456,12 +1427,12 @@
     'water level at the marsh\'s tide station when the satellite passed; up and down is the index of that square on ',
     'that pass. A square that floods should climb towards the right.</p> ',
     '<p><b>Marshes.</b> The tool started on the Great Marsh and now holds every salt marsh complex of Massachusetts ',
-    '(outlines of the MassMarsh project). Pick one from the list or click inside its outline. Landsat covers all ',
+    '(outlines of the MassMarsh project). Click inside the outline of a marsh to switch to it. Landsat covers all ',
     'of them; Sentinel-2 covers 123 for now, and the radar covers the Great Marsh only. Marshes other than the ',
     'Great Marsh are numbered, not named. Small tides (south and east of the Cape) flood few pixels as a ',
     'satellite passes, so fewer pixels there show a flooding level.</p> ',
     '<p><b>Water level.</b> The tide predicted by NOAA for the nearest station on the marsh\'s own stretch of coast, ',
-    'as height above the NAVD88 survey datum (the station is named under the marsh list; for the Great Marsh it ',
+    'as height above the NAVD88 survey datum (the station is named at the top of this panel; for the Great Marsh it ',
     'is Plum Island Sound, station 8441241). By default the plot also adds how far the measured level at the ',
     'Boston gauge (Woods Hole for Nantucket Sound, Buzzards Bay and the islands) was from its own prediction at ',
     'that moment, which brings in storm surge and wind. It is the level at the station, not the depth of water ',
@@ -1592,9 +1563,8 @@
     if (linked) {                                    // a link says everything: start from the plain settings, then what it names
       var fresh = JSON.parse(FRESH); Object.keys(fresh).forEach(function (k) { S[k] = fresh[k]; });
       S.cell = null; S.point = null; S.info = null;
-      ['sensor', 'index', 'level', 'colorBy', 'months', 'yMode', 'basemap', 'lag', 'deseason', 'avg3', 'bad', 'fits', 'cut', 'overlay'].forEach(function (k) { if (h[k] !== undefined) S[k] = h[k]; });
+      ['sensor', 'index', 'level', 'colorBy', 'months', 'yMode', 'lag', 'deseason', 'avg3', 'bad', 'fits', 'cut', 'overlay'].forEach(function (k) { if (h[k] !== undefined) S[k] = h[k]; });
     }
-    setBase(S.basemap);
     if (!sel) {
       var v = h.lat !== undefined ? { lat: h.lat, lon: h.lon, zoom: h.zoom || DEFAULT_VIEW.zoom } : !linked && lastView ? lastView : DEFAULT_VIEW;
       map.setView([v.lat, v.lon], v.zoom, { animate: false });
@@ -1602,7 +1572,6 @@
     bindMap(true); buildControls(); status('Loading...', 'busy');
     loadLists().then(function () {
       if (!active || run !== session) return null;
-      buildMarshList();
       var op = loadOutlines().then(function (fc) {
         if (fc && active && run === session && !layers.outline) layers.outline = L.geoJSON(fc, { renderer: canvas, interactive: false, style: outlineStyle }).addTo(map);
       });
@@ -1626,7 +1595,6 @@
     hoverKey = null; map.getContainer().classList.remove('tp-over-cell');
     [gridCanvas, ovCanvas].forEach(function (cv) { cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); });
     gridPane.style.display = 'none'; ovPane.style.display = 'none'; gridShown = false;
-    if (map.hasLayer(streetLayer)) map.removeLayer(streetLayer);
     map.removeControl(scaleCtl);
     furniture.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); }); furniture = [];
     if (modal) modal.close();

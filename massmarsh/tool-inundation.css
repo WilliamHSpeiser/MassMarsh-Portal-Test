@@ -107,9 +107,9 @@
 .tp-fit-table tr.weak td { color: #888; }
 .tp-warn { color: #a04000; }
 
-/* marsh list and map layer (2026-12-07) */
-.tp-marsh-row select { flex: 1 1 auto; min-width: 0; }
+/* the marsh in use (named in the note under the introduction) and the map layer */
 .tp-marsh-note { min-height: 0; margin-bottom: 4px; }
+.tp-marsh-note b { color: #222; }
 .tp-legend { position: absolute; right: 10px; bottom: 44px; z-index: 800; width: 250px; max-width: 62%; background: rgba(255,255,255,0.93); color: #222; font: 12px Roboto, Arial, sans-serif; padding: 7px 10px 6px 10px; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
 .tp-legend-title { font-weight: bold; margin-bottom: 5px; }
 .tp-legend-bar { height: 12px; border: 1px solid #999; }
@@ -121,9 +121,3 @@
 .tp-legend-read { font-size: 11px; color: #222; margin-top: 2px; min-height: 1.3em; }
 /* stacked layout: the legend reaches across the map, so it sits clear of the caption in the bottom left corner */
 @media (max-width: 800px) { .tp-legend { bottom: 60px; } }
-/* Imagery / Street map switch, a small joined pair in the panel under the map layer choice */
-.tp-base { display: inline-flex; border: 1px solid #d0d0d0; border-radius: 3px; overflow: hidden; }
-.tp-panel .tp-base button { font-size: 11px; padding: 3px 12px; border: 0; border-radius: 0; }
-.tp-panel .tp-base button + button { border-left: 1px solid #d0d0d0; }
-.tp-panel .tp-base button.on, .tp-panel .tp-base button.on:hover { background: #881c1c; color: #fff; }
-.tp-base-row { margin-top: 6px; }

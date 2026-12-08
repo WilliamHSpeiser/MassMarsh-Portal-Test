@@ -40,7 +40,7 @@ unlinked "Tide vs Wetness" page of enviroviewer.com (`tools/tide-pixel-explorer.
 William asked for the move and the name on 2026-12-08. The tables and the series it plots are the same as there.
 
 - In the portal. The module registers itself with `MM.registerTool` (id `inundation_viewer`, group `experimental`,
-  `noSelection`: it has its own marsh list, so the area-selection step is skipped). It runs on the portal's map,
+  `noSelection`: its marshes are picked on the map, so the area-selection step is skipped). It runs on the portal's map,
   canvas renderer and side panel: `start()` writes the panel block (`PANEL`, every id prefixed `iv-`), adds the map
   notes and binds the map events; `clear()` takes all of it off again (layers, canvases, notes, charts, the address).
   The pixel grid and the map layer are canvases in two panes of their own (`tpGrid`, `tpOverlay`), hidden while the
@@ -49,7 +49,8 @@ William asked for the move and the name on 2026-12-08. The tables and the series
   complex ids are the portal's. The script and the stylesheet are on the experimental page only
   (`EXTRA_TOOLS`, `EXTRA_CSS` in `scripts/build_experimental.py`). `window.InundationViewer` is a handle for the
   browser console and for tests (state, `setMarsh`, `selectAt`, `cellInfo`, `noData`, `overlay`).
-- "Background" in the panel switches between the portal's imagery and an OpenStreetMap layer laid over it.
+- The panel has no marsh list and no background switch (William took both out on 2026-12-08): a click inside an
+  outline picks the marsh, the note under the introduction names it, and the map is always the portal's imagery.
 
 - Pixel histories are read from the MassMarsh pixel cubes on marsh01 (mirror marsh02, used only when its copy of the cube
   is the same one). Nothing heavy is in this repo.
@@ -113,7 +114,7 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     levels at 17 delays (-60 to 180 minutes) are stored as base64 int16 millimetres (`pred_i16`, `obs_i16`).
   - `c3_overlay_<sensor>.json`: the flooding level of the Great Marsh cells, for the map layer only. The Great Marsh
     keeps its own tables for everything else, so its plots are unchanged (same series digests as before).
-  - The tool: a marsh list and a click inside any outline switch the marsh (`setMarsh`); "Map layer" colours every
+  - The tool: a click inside any outline switches the marsh (`setMarsh`); "Map layer" colours every
     pixel by its flooding level or its tide delay on a canvas of its own (`overlayData`, `drawOverlay`); links carry
     `mx=<complex id>` and `ov=level|delay`.
   - Pixels without readings (2026-12-08). Where the cube holds no reading at all for marsh cells of a complex, its
