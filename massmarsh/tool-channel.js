@@ -336,7 +336,19 @@
   }
   function applyClasses() { if (MM.layers.tool.channels) MM.layers.tool.channels.redraw(); if (S.step === 4 && C.polys && C.polys.length && ui.status) setStatus(ui.status, loadedText(C.polys), 'green'); }
   function splitWord(rec) { return rec.split + (SPLIT_WORDS[rec.split] ? ' (' + SPLIT_WORDS[rec.split] + ')' : ''); }
-  function provenance() { var li = layerInfo(); return 'Channel polygons: MassMarsh channel models (W. Speiser, UMass, 2026). ' + (li ? li.description : '') + ' Read the model split before comparing marshes: most of the state is marsh the models trained on; only validation and test marshes show the models on ground they have not seen. The polygons are cut to the selected marsh units: a channel that continues beyond the selection ends at its edge, and the time series of a channel uses only its Landsat pixels inside the selection. The imagery swipe shows a ' + SWIPE_BOX_M + ' m box around the click. Colours: green = tidal channel, red = ditch (the class of each polygon part); with the trend raster fill on, the Landsat ' + S.opts.index + ' slope raster of the Raster Inspector, clipped to each channel.'; }
+  function provenance() {                                     // the data description, paragraphs for the pop-up
+    var li = layerInfo();
+    return ['Channel polygons: MassMarsh channel models (W. Speiser, UMass, 2026). ' + (li ? li.description : ''),
+      'Read the model split before comparing marshes: most of the state is marsh the models trained on; only validation and test marshes show the models on ground they have not seen.',
+      'The polygons are cut to the selected marsh units: a channel that continues beyond the selection ends at its edge, and the time series of a channel uses only its Landsat pixels inside the selection. The imagery swipe shows a ' + SWIPE_BOX_M + ' m box around the click.',
+      'Colours: green = tidal channel, red = ditch (the class of each polygon part); with the trend raster fill on, the Landsat ' + S.opts.index + ' slope raster of the Raster Inspector, clipped to each channel.'].join('\n\n');
+  }
+  function provenanceLink() {                                 // in place of the citation text: a grey underlined 'Learn more about this data' that opens the description in a pop-up
+    thin('light'); var a = add(el('div', 'pv-credit pv-credit-link', 'Learn more about this data')); a.setAttribute('role', 'button'); a.tabIndex = 0;
+    function open() { MM.textModal('About the channels and ditches', provenance()); }
+    a.addEventListener('click', open); a.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+    return a;
+  }
 
   // ---------- Step 2 / 3 ----------
   function header0() { MM.clearSide(); MM.titlePanel('Channel Viewer', 'experimental'); MM.addSwitcher('channel_viewer'); S.activeTool = 'channel_viewer'; }
@@ -444,7 +456,7 @@
       captionFn: scenesCaption });
     ui.swipe = add(el('div')); ui.swipe.style.margin = '10px 0';         // oldest vs newest imagery swipe of a box around the click (under the change point section), as the Pool Viewer
     ui.legend = add(el('div')); ui.legend.style.margin = '10px 0';
-    MM.citation(provenance());
+    provenanceLink();
     add(button('← Change Settings', function () { S.step = 3; showSettings('mono'); }));
     MM.backButton(MM.showLanding);
     C.last = null;
@@ -481,7 +493,7 @@
     r.appendChild(el('span', 'pv-note', 'To:')); ui.to = el('input'); ui.to.type = 'text'; ui.to.placeholder = 'YYYY-MM-DD'; ui.to.style.width = '85px'; r.appendChild(ui.to);
     var r2 = add(el('div', 'pv-row')); r2.appendChild(button('Apply Filter', applyFilter, 'small')); r2.appendChild(button('Clear Filter', function () { ui.from.value = ''; ui.to.value = ''; C.filter = { start: null, end: null }; filterLabel('No date filter applied', '#666', true); renderChart(); }, 'small'));
     ui.filterLabel = add(el('div')); filterLabel('No date filter applied', '#666', true);
-    thin(); ui.legend = add(el('div')); MM.citation(provenance());
+    thin(); ui.legend = add(el('div')); provenanceLink();
     add(button('← Change Settings', function () { S.step = 3; showSettings('multi'); }));
     MM.backButton(MM.showLanding);
     renderList(); renderChart(); loadChannels(multiClick);

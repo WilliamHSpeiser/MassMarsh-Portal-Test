@@ -1098,6 +1098,17 @@ window.MM = (function () {
     function close() { view.destroy(); if (ov.parentNode) ov.parentNode.removeChild(ov); document.removeEventListener('keydown', onKey); }
     x.addEventListener('click', close); ov.addEventListener('click', function (e) { if (e.target === ov) close(); }); document.addEventListener('keydown', onKey);
   }
+  function textModal(title, text) {                            // a pop-up of plain text (paragraphs split at blank lines), the swipe modal's shell at reading width: X / Esc / backdrop closes
+    var ov = el('div', 'pv-chart-modal'); var box = el('div', 'pv-chart-modal-box pv-text-modal-box'); ov.appendChild(box);
+    var x = el('button', 'pv-chart-modal-x'); x.type = 'button'; x.title = 'Close'; x.innerHTML = ICONS.x; box.appendChild(x);
+    if (title) box.appendChild(el('div', 'pv-text-modal-title', title));
+    String(text).split(/\n\s*\n/).forEach(function (para) { if (para.trim()) box.appendChild(el('p', 'pv-text-modal-p', para.trim())); });
+    document.body.appendChild(ov);
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    function close() { if (ov.parentNode) ov.parentNode.removeChild(ov); document.removeEventListener('keydown', onKey); }
+    x.addEventListener('click', close); ov.addEventListener('click', function (e) { if (e.target === ov) close(); }); document.addEventListener('keydown', onKey);
+    return close;
+  }
   // legends sit on the map (lower left, translucent box) rather than in the side panel; the panel container passed by the tools stays empty
   var legendBox = null;
   function mapLegend(node) {
@@ -2010,7 +2021,7 @@ window.MM = (function () {
     EPOCH_MS: EPOCH_MS, DAY_MS: DAY_MS, YEAR_MS: YEAR_MS, START_YEAR: START_YEAR, MIN_FIT_OBS: MIN_FIT_OBS,
     PALETTES: PALETTES, LABELS: LABELS, MULTI_COLORS: MULTI_COLORS, SITE_COLORS: SITE_COLORS, SEG_COLORS: SEG_COLORS, SEG_TREND: SEG_TREND, SEASONS: SEASONS, CITATIONS: CITATIONS, DATA: DATA,
     load: load, getJSON: getJSON, loadShard: loadShard, loadPoolSeries: loadPoolSeries, loadComplexSeries: loadComplexSeries, loadUnitSeries: loadUnitSeries, withTimeout: withTimeout, serverReady: serverReady, serverUrl: serverUrl,
-    el: el, add: add, clearSide: clearSide, titlePanel: titlePanel, thin: thin, button: button, setStatus: setStatus, fmtDate: fmtDate, todayStr: todayStr, labelWithInfo: labelWithInfo, citation: citation, slider: slider, select: select, backButton: backButton, side: side,
+    el: el, add: add, clearSide: clearSide, titlePanel: titlePanel, thin: thin, button: button, setStatus: setStatus, fmtDate: fmtDate, todayStr: todayStr, labelWithInfo: labelWithInfo, citation: citation, textModal: textModal, slider: slider, select: select, backButton: backButton, side: side,
     ringsOf: ringsOf, pointInRing: pointInRing, pointInPolys: pointInPolys, bboxOf: bboxOf, bboxIntersects: bboxIntersects, featureBbox: featureBbox, eachCoord: eachCoord, featureTouchesPolys: featureTouchesPolys, toUtm: toUtm, fromUtm: fromUtm, geodesicM: geodesicM, polysToGeoJSON: polysToGeoJSON,
     inSelection: inSelection, selectionPools: selectionPools, selectionDitches: selectionDitches, selectionScenes: selectionScenes, selectionUnits: selectionUnits, drawHighlight: drawHighlight, exitTool: exitTool, showLanding: showLanding, showAreaSelection: showAreaSelection,
     removeLayer: removeLayer, addToolLayer: addToolLayer, removeToolLayer: removeToolLayer, clearToolLayers: clearToolLayers, clearAllLayers: clearAllLayers,

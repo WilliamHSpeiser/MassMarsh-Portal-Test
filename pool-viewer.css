@@ -134,6 +134,11 @@ html, body { height: 100%; margin: 0; }
 .pv-chart-modal-chart .pv-caption { font-size: 13px; }
 .pv-chart-modal-foot { text-align: center; padding-top: 10px; }
 .pv-chart-modal-foot button { font-size: 14px; padding: 6px 22px; }
+.pv-credit-link { color: #888; text-decoration: underline; cursor: pointer; }
+.pv-credit-link:hover { color: #444; }
+.pv-text-modal-box { width: min(620px, 92vw); height: auto; max-height: 85vh; overflow: auto; padding: 36px 28px 22px; }
+.pv-text-modal-title { font-size: 15px; font-weight: bold; margin: 0 0 10px; }
+.pv-text-modal-p { font-size: 13px; line-height: 1.5; color: #333; margin: 0 0 10px; }
 /* header search box (beta page header) */
 .mm-search .pv-search-dd { top: 38px; left: 0; width: 100%; min-width: 300px; }
 /* pool imagery swipe: side-title image menus */
