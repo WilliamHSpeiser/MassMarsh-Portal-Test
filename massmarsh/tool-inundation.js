@@ -31,8 +31,10 @@
    - Map layer: the water level at which each pixel starts to flood, or its tide delay, coloured on a canvas of its
      own from the per-cell tables (one image per marsh and satellite, drawn through the same grid corners as the lines).
      Marsh pixels the data set holds no reading for (nodata_mask of the grid table: not in the cube, or in it and empty
-     on every pass; mostly gaps in the Sentinel-2 download) are drawn as a plain see-through grey in both layers, so a
-     gap in the data is not read as "no flooding level found" (2026-12-08; hatched at first, which William found ugly).
+     on every pass) are drawn as a plain see-through grey in both layers, so a gap in the data is not read as "no
+     flooding level found" (2026-12-08; hatched at first, which William found ugly). They were mostly gaps in the
+     Sentinel-2 download; since the missing ground was added to its cube (2026-12-08, evening) they are single squares
+     on the rim of an outline, under 1 % of the marsh pixels for either satellite.
    - State (marsh, satellite, index, pixel, filters, map layer, map view) lives in the URL hash so a view can be shared;
      the address also names the tool (?tool=inundation_viewer), which makes the portal open it at page load.
    - In the portal: registered with MM.registerTool (group experimental, no area-selection step). It runs on the
@@ -521,12 +523,16 @@
     }).catch(function () { delete hostChecks[ck]; return false; });
     return hostChecks[ck];
   }
+  // A block is asked for under the servers' data stamp AND the build time of the tool's own tables. The tables are rebuilt
+  // whenever a cube changes, so a browser never reuses its old copy of a block that changed on the servers (2026-12-08:
+  // ground was added to the Sentinel-2 cube, and blocks that existed gained pixels, while the servers' stamp stayed).
+  function tablesStamp(g) { var d = String(g.generated || '').replace(/\D/g, ''); return d ? '.' + d : ''; }
   function fetchBlock(g, key) {
     var path = g.cube + key + '.bin';
     // grid.base: another address for a cube, written by the build script for a local trial before the cube is on the servers
     if (g.base) return fetch(g.base + path + '?v=' + encodeURIComponent(g.generated || '0')).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); });
     function grab(base) {
-      return hostHolds(base, g).then(function (ok) { if (!ok) throw new Error('OLD COPY'); return fetch(base + path + '?v=' + server.stamp); })
+      return hostHolds(base, g).then(function (ok) { if (!ok) throw new Error('OLD COPY'); return fetch(base + path + '?v=' + server.stamp + tablesStamp(g)); })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); });
     }
     return serverReady().then(function () { return grab(server.base); }).catch(function (e) {
@@ -1236,7 +1242,8 @@
       if (!sat[i].dataset.label) sat[i].dataset.label = sat[i].dataset.on || span.textContent;
       span.textContent = on ? sat[i].dataset.label : key === 'sentinel1' ? (id === GREAT ? 'radar, in preparation' : 'Great Marsh only') : 'not for this marsh';
     }
-    if (!sensorOn(S.sensor, id)) S.sensor = 'landsat';
+    // the satellite in use has no tables for this marsh: the first one that has (one very small marsh has Sentinel-2 only)
+    if (!sensorOn(S.sensor, id)) S.sensor = ['landsat', 'sentinel2', 'sentinel1'].filter(function (k) { return sensorOn(k, id); })[0] || 'landsat';
     renderMarshNote();
     if (fit && M && M.bbox) map.fitBounds([[M.bbox[1], M.bbox[0]], [M.bbox[3], M.bbox[2]]], { maxZoom: 16, animate: false });
     return setSensor(S.sensor, point || null);
@@ -1427,8 +1434,9 @@
     'water level at the marsh\'s tide station when the satellite passed; up and down is the index of that square on ',
     'that pass. A square that floods should climb towards the right.</p> ',
     '<p><b>Marshes.</b> The tool started on the Great Marsh and now holds every salt marsh complex of Massachusetts ',
-    '(outlines of the MassMarsh project). Click inside the outline of a marsh to switch to it. Landsat covers all ',
-    'of them; Sentinel-2 covers 123 for now, and the radar covers the Great Marsh only. Marshes other than the ',
+    '(outlines of the MassMarsh project). Click inside the outline of a marsh to switch to it. Landsat and ',
+    'Sentinel-2 cover all of them (one very small marsh has no Landsat record); the radar covers the Great Marsh ',
+    'only. Marshes other than the ',
     'Great Marsh are numbered, not named. Small tides (south and east of the Cape) flood few pixels as a ',
     'satellite passes, so fewer pixels there show a flooding level.</p> ',
     '<p><b>Water level.</b> The tide predicted by NOAA for the nearest station on the marsh\'s own stretch of coast, ',
@@ -1450,11 +1458,10 @@
     'scatter of about 8 cm inside a marsh.</p> ',
     '<p><b>Plain grey pixels.</b> Marsh pixels for which the data set holds no readings of the chosen ',
     'satellite at all. Nothing can be said about them: it is a gap in the stored imagery, not a pixel that does ',
-    'not flood. For Sentinel-2 that is about 12 % of the marsh pixels of the 123 marshes it covers. Its imagery was ',
-    'downloaded around clusters of pools only, and a fault in the download blanked strips where two download ',
-    'boxes overlap, which is why some gaps have straight edges. For Landsat it is under 1 %, nearly all on the ',
-    'rim of an outline and mostly single squares. A click on such a pixel says so; Landsat usually covers the ',
-    'ground that Sentinel-2 lacks.</p> ',
+    'not flood. For both satellites that is under 1 % of the marsh pixels: squares on the rim of an outline, ',
+    'nearly all single. A click on such a pixel says so. Until 8 December 2026 Sentinel-2 lacked nearly one ',
+    'marsh pixel in five, because its imagery had been downloaded around clusters of pools only; the missing ',
+    'ground was downloaded and added that day.</p> ',
     '<p><b>Levels before 7 December 2026.</b> Until then this tool showed the tide about 30 % too small: the ',
     'prediction had been converted with the datums of a station far up the Merrimack River, where the tide is ',
     'much smaller. Levels were pulled towards 1.36 m (a level shown as 1.0 m was really about 0.7 m; one shown as ',
@@ -1500,8 +1507,8 @@
     'marshes the tool reads them from the neighbouring stored pixel, so every point of a plot is the same piece ',
     'of ground. Squares on the southern edge of a marsh have no such neighbour and show fewer passes.</p> ',
     '<p><b>Sentinel-2 squares.</b> 20 m for now (the 10 m bands averaged to 20 m); a 10 m version is being ',
-    'prepared. Passes with less than 90 % of the marsh pixels of a 30 km tile clear are left out. About one ',
-    'marsh pixel in eight has no Sentinel-2 readings on file (see "Plain grey pixels" above).</p> ',
+    'prepared. Passes with less than 90 % of the marsh pixels of a 30 km tile clear are left out (counted on the ',
+    'ground the record held before 8 December 2026, when the rest of the marsh was added).</p> ',
     '<p><b>Season.</b> A square\'s dry value changes through the year as plants green up and die back. The season ',
     'switch shows the index as a difference from the square\'s usual value for the time of year (from its passes ',
     'below mean sea level). It helps MNDWI and low squares; it is not a general improvement.</p> ',

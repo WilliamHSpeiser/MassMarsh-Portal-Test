@@ -62,8 +62,10 @@ GAUGE = {MC.BOSTON: 'NOAA 8443970 Boston', MC.WOODS_HOLE: 'NOAA 8447930 Woods Ho
 NODATA = -32768                         # no reading, in the series of the statewide run (ma_build.py)
 GAP_NOTE = ('nodata_mask: bitmap over the lattice window (row-major, most significant bit first, as mask) of the marsh cells the cube holds no reading for: '
             'cells that touch the outline of the complex and are not in the cube, and cube cells whose series is empty on every pass. '
-            'nodata_cells counts them; nodata_in_grid of them are cells of mask. The page draws them hatched in its map layers. '
-            'Sentinel-2: its imagery was downloaded around clusters of ponds only, and the downloader blanked ground where two download boxes overlap '
+            'nodata_cells counts them; nodata_in_grid of them are cells of mask. The page draws them a plain grey in its map layers. '
+            'Since 2026-12-08, when the ground missing from the Sentinel-2 download was added to its cube, these are for both satellites squares that an outline '
+            'only touches (their centre lies outside it), nearly all single. Before, Sentinel-2 lacked 18.5 % of the marsh cells of the state: its imagery '
+            'had been downloaded around clusters of pools only, and the downloader blanked ground where two download boxes overlap '
             '(TidePixelExplorer/inundation_methods/RESULTS.md section 20)')
 
 
@@ -133,8 +135,9 @@ def cells_table(sensor, cid, d, res, how):
                 none=dict(elev_cm_int16=-32768, start_cm_int16=-32768, uint8=255),
                 sources=dict(elev='USGS 2021 lidar (statewide mosaic) averaged over the cell',
                              feature='share covered by a mapped pool (ne_flagship_2of3_8state_bldgfiltered), channel or ditch (MA_2021_ditch_vs_channel ... no_straggler_rule); at least 1 when one touches the cell',
-                             lag='the delay that leaves the least scatter in the readings of the pixels of a 250 m box around the cell, this satellite, usable passes of April to November; '
-                                 'stored as delay + 60; none where no pixel of the complex responds to the tide (ma_marshes/ma_run.py)',
+                             lag='how long the tide takes to reach the cell: the delay that fits the readings of the often-flooded pixels within about 1 km best (pixels wet on 15 passes or more), '
+                                 'Landsat and Sentinel-2 together, usable passes of April to November; no lidar; stored as delay + 60; none where no pixel of the complex responds to the tide '
+                                 '(ma_marshes/ma_run.py, 2026-12-07)',
                              start='water level (cm NAVD88, level series of the complex\'s tide station) at which the reading starts to change: the hinge of ma_marshes/ma_run.py')), start, lag
 
 

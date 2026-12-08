@@ -58,6 +58,8 @@ Water level at each pass:
 Steps: (1) download the cube blocks that touch the complex into <work>/cube_cache (8 threads, skipped when present and the
 cube has not been rebuilt), (2) read every block header for the passes and the cells, (3) times, (4) levels, (5) write.
 Run with the Chapter3 environment:  python -u scripts/build_inundation_viewer_data.py [--sensors landsat,sentinel2] [--refresh]
+After a rerun of the statewide run (ma_marshes/ma_run.py) add --delay-rasters: the delay rasters of Landsat and Sentinel-2
+are then written again from its results first, so that cells a cube gained since have a delay (delay_raster).
 """
 import argparse
 import base64
@@ -368,6 +370,36 @@ def water_levels(sec):
     return pn, pn + (o - p)
 
 
+def delay_raster(sensor, cid):
+    """Write LAG_RASTERS[sensor] (Landsat, Sentinel-2) again from the statewide run: the delay ma_marshes/ma_run.py found for
+    every cell of the complex (results/<sensor>/c<id>.npz), laid on the true footprints of the cells of
+    data/<sensor>/c<id>.npz. Needed after every statewide rerun and before the tables are built (--delay-rasters): a cell
+    the cube gained since has no value in the old raster. A raster that would not change is left alone; one that changes
+    is first copied to inundation_methods/.backups/. (First done by hand on 2026-12-07 and again on 2026-12-08, when
+    ground was added to the Sentinel-2 cube.)"""
+    import shutil
+    import rasterio
+    from rasterio.transform import from_origin
+    ma = os.path.join(WORK, 'ma_marshes'); path = LAG_RASTERS[sensor]
+    d = np.load(f'{ma}/data/{sensor}/c{cid}.npz', allow_pickle=True); r = np.load(f'{ma}/results/{sensor}/c{cid}.npz')
+    res = float(d['res']); dx, dy = d['footprint_offset']
+    a = np.full((int(d['nrow']), int(d['ncol'])), np.nan, 'float32'); a[d['jj'], d['ii']] = r['delay']
+    tr = from_origin(float(d['e0']) + float(dx), float(d['n1']) + float(dy), res, res)
+    if os.path.exists(path):
+        with rasterio.open(path) as ds:
+            if ds.transform.almost_equals(tr) and ds.shape == a.shape and np.array_equal(ds.read(1), a, equal_nan=True):
+                log(f'{sensor}: delay raster {path} already holds the delays of the statewide run ({int(np.isfinite(a).sum())} cells)')
+                return
+        bk = os.path.join(os.path.dirname(path), '.backups'); os.makedirs(bk, exist_ok=True)
+        shutil.copy2(path, os.path.join(bk, f'{os.path.basename(path)[:-4]}_{datetime.datetime.now():%Y%m%d_%H%M%S}.tif'))
+    with rasterio.open(path, 'w', driver='GTiff', height=a.shape[0], width=a.shape[1], count=1, dtype='float32', crs='EPSG:32619', transform=tr, nodata=np.nan, compress='deflate') as ds:
+        ds.write(a, 1)
+        ds.update_tags(note=f'tidal delay (minutes) of the cells of complex {cid} in the {sensor} cube: pixels that flood often, both satellites together, '
+                            'Gaussian pooling of 1 km (ma_marshes/ma_run.py), written by scripts/build_inundation_viewer_data.py --delay-rasters')
+    log(f'{sensor}: delay raster written from the statewide run: {path} ({int(np.isfinite(a).sum())} cells, '
+        f'{np.nanpercentile(a, 5):.0f} / {np.nanmedian(a):.0f} / {np.nanpercentile(a, 95):.0f} min at the 5th / 50th / 95th percentile)')
+
+
 def cell_table(sensor, grid_json, in_cube):
     """Per-cell ground elevation, feature share, distance along the water and tidal delay, averaged over the true
     footprint of every cell of the bitmap. The rasters (10 m, or 30 m for the Landsat delay) are split into 5 m cells
@@ -538,6 +570,7 @@ def main():
     ap.add_argument('--complex', type=int, default=3)
     ap.add_argument('--sensors', default='landsat,sentinel2')
     ap.add_argument('--refresh', action='store_true', help='download every block again')
+    ap.add_argument('--delay-rasters', action='store_true', help='write the delay rasters of Landsat and Sentinel-2 again from the statewide run before building (after a rerun of ma_marshes/ma_run.py)')
     ap.add_argument('--s1-cube', default=os.path.join(WORK, 's1_cube', 'pixel_cube_s1'), help='local copy of the radar cube (cube_index.json)')
     ap.add_argument('--s1-stack', default=os.path.join(WORK, 's1_stack'), help='folder holding passes.csv of the radar stack')
     ap.add_argument('--s1-base', default='', help='address the page should read the radar cube from instead of the servers (local trial only)')
@@ -557,6 +590,8 @@ def main():
         if sensor == 'sentinel1':
             summary[sensor] = sentinel1_tables(A, stamp)
             continue
+        if A.delay_rasters:
+            delay_raster(sensor, A.complex)
         blocks, index = fetch_blocks(sensor, geom, A.refresh)
         passes, grid, nblocks, in_cube = inventory(sensor, blocks, geom)
         scenes = tile_scenes(sensor, sorted(blocks))
