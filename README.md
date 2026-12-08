@@ -8,10 +8,133 @@ massmarsh/*.js and index.html here. After any change run `python scripts/build_e
 from index.html and bumps the cache-busting version of every module on index.html and pool-viewer.html), then commit and push.
 
 - index.html, pool-viewer.html: the released pages.
-- experimental/index.html: the same page plus the tools under development (massmarsh/tool-planet.js, the Planet Viewer); the
+- experimental/index.html: the same page plus the tools under development (massmarsh/tool-planet.js, the Planet Viewer;
+  massmarsh/tool-channel.js, the Channel Viewer; massmarsh/tool-inundation.js, the Inundation Viewer, see its section below); the
   landing page and the tool switcher list every tool registered with group "experimental".
 - massmarsh/tool-planet.js reads planet/index.json and the per-date / trend rasters from marsh01; the pictures are packs of
   PNG tiles read by byte range (a passphrase-locked mode exists for packs built with --encrypt). Products are built by
   ~/massmarsh_update/planet/planet_products.py.
 
 Local testing: `python scripts/local_server.py . 8792` (and the products folder on 8793), see the script header.
+
+## Inundation Viewer (experimental page)
+
+`massmarsh/tool-inundation.js` (with `massmarsh/tool-inundation.css`): click one satellite pixel of a Massachusetts salt marsh
+and plot its MNDWI / NDWI / NDVI / TMII on every clear pass (Landsat, Sentinel-2), or its radar brightness (VH or VV) on
+every pass (Sentinel-1, Great Marsh only), against the water level at the marsh's tide station. It started on the Great
+Marsh (marsh complex 3); the other 459 complexes and two map layers were added on 2026-12-07 (see "Other marshes and
+map layers" below). For the Great Marsh the level is that of Plum Island Sound (the tide predicted for NOAA 8441241 at full size,
+set on Boston's mean sea level, -0.092 m NAVD88, plus the Boston gauge's departure from its own prediction; until
+2026-12-07 the tide was squeezed by 29 % because it was mapped through the datums of Riverside on the Merrimack, see
+`scripts/build_inundation_viewer_data.py`). For Landsat and Sentinel-2 the level is taken at
+the tidal delay estimated for the pixel (the marsh fills later than the Sound); the radar has a much smaller delay of
+its own (15 minutes ahead of the tide station at the mouth to 15 minutes behind it far up the creeks).
+Landsat and Sentinel-2 passes in which ground that never floods reads wrong (snow, ice, haze) are left out of the plot
+and the fits; a switch shows them as grey crosses.
+The 2021 lidar ground height is drawn on the plot, and four ways of marking the level at which the pixel floods can be
+switched on.
+
+It is listed under Experimental Tools on https://www.massmarshviewer.com/experimental/ and opens directly with
+`?tool=inundation_viewer` (a shared link carries the view in the URL hash behind it). Until 2026-12-08 it was the
+unlinked "Tide vs Wetness" page of enviroviewer.com (`tools/tide-pixel-explorer.html`, which now only redirects here);
+William asked for the move and the name on 2026-12-08. The tables and the series it plots are the same as there.
+
+- In the portal. The module registers itself with `MM.registerTool` (id `inundation_viewer`, group `experimental`,
+  `noSelection`: it has its own marsh list, so the area-selection step is skipped). It runs on the portal's map,
+  canvas renderer and side panel: `start()` writes the panel block (`PANEL`, every id prefixed `iv-`), adds the map
+  notes and binds the map events; `clear()` takes all of it off again (layers, canvases, notes, charts, the address).
+  The pixel grid and the map layer are canvases in two panes of their own (`tpGrid`, `tpOverlay`), hidden while the
+  tool is closed. Clicks come through `MM.setClickHandler`, so the portal's measuring tools keep working. From another
+  tool, the tool switcher opens it on the marsh complex of the selected area (`switchIn`, `marshOfSelection`); the
+  complex ids are the portal's. The script and the stylesheet are on the experimental page only
+  (`EXTRA_TOOLS`, `EXTRA_CSS` in `scripts/build_experimental.py`). `window.InundationViewer` is a handle for the
+  browser console and for tests (state, `setMarsh`, `selectAt`, `cellInfo`, `noData`, `overlay`).
+- "Background" in the panel switches between the portal's imagery and an OpenStreetMap layer laid over it.
+
+- Pixel histories are read from the MassMarsh pixel cubes on marsh01 (mirror marsh02, used only when its copy of the cube
+  is the same one). Nothing heavy is in this repo.
+- `data/inundation-viewer/` (23 MB) holds the small tables the tool needs: `index.json` (which satellites have data),
+  `levels_<sensor>.json` (time of every pass, the water level at the pass and at ten delays before it, 15 to 150
+  minutes, and for Landsat and Sentinel-2 whether the pass is usable: columns `usable` and `ref_dep_milli`, explained
+  in the file's `check` entry), `grid_<sensor>.json` (the pixel grid and the cells that hold data), `cells_<sensor>.json` (per cell: 2021 lidar
+  ground height, share covered by a mapped pool / channel / ditch, distance along the water from the tide station, and the
+  tidal delay estimated for the cell) and `complex_3.geojson`. Rebuild them whenever the cubes change (Chapter3
+  environment; the NAS must be mounted the first time a new scene appears): `python -u scripts/build_inundation_viewer_data.py`
+- The tidal delay, the flooding-point methods and the index comparison come from an analysis of ten years of Sentinel-2
+  10 m scenes against the 2021 lidar. Its scripts and write-up are outside the repo:
+  `/home/williamcoast/Desktop/Projects/TidePixelExplorer/inundation_methods/` (`RESULTS.md`, 2026-12-06). The build script
+  reads from there `dist_water_km.tif` and one delay raster per satellite: `lag_minutes_joint_landsat.tif` and
+  `lag_minutes_joint_sentinel2.tif` (since the evening of 2026-12-07 the delay of the statewide run: how long the tide
+  takes to reach a stretch of marsh, from the pixels that flood often, Landsat and Sentinel-2 together, pooled over
+  1 km; RESULTS.md section 19. Before that `lag_minutes_own_<sensor>.tif`, the pixels of a 250 m box, which ran to 60 to
+  100 minutes where pixels are seldom flooded, and before that a straight line in distance) and for the radar
+  `lag_minutes_s1.tif` (its own delay, `s1_point_lag.py`, RESULTS.md section 9).
+  Running this build rewrites `<work>/scene_times_<sensor>.csv` with the two Great Marsh tiles only; the statewide
+  scripts keep copies of their own in `ma_marshes/`.
+  The pass check (which Landsat and Sentinel-2 passes are usable) is worked out by the build script itself from the
+  cube: what cells with lidar ground 1.9 to 3.0 m and no mapped feature read on each pass against their usual value of
+  the month (RESULTS.md section 13b). The radar delay can be negative (the level after the pass), so
+  `cells_sentinel1.json` stores it as delay + 60 (`lag_offset_min`) and `levels_sentinel1.json` also carries the level
+  15 and 30 minutes after each pass.
+- Checks: `scripts/check_inundation_viewer_landsat_footprint.py` (where the cells of the Landsat cube sit on the ground, measured
+  against Earth Engine) and `scripts/check_inundation_viewer_series.py` (an independent read of one pixel of any of the three
+  satellites to compare with the page; for the radar, `--stack` also compares the pixel with the arrays the cube was cut from).
+- Sentinel-1 radar (VH / VV brightness in place of an index), switched on 2026-12-07. Its pixel cube is `pixel_cube_s1/`
+  on the marsh01 web share, next to `pixel_cube/` (2.4 GB, 7,659 blocks, 783 passes from March 2015 to December 2026,
+  same block format as the other cubes). marsh02 holds no copy of it, so the radar has no backup server: when marsh01
+  does not answer, the page asks the reader to try again later. Pipeline: `scripts/inundation_viewer_s1_pull.py` pulls the
+  scenes from Earth Engine; `inundation_methods/s1_stack.py` (work folder, outside the repo) merges the slices into
+  passes and adds the 3 x 3 mean; `scripts/build_inundation_viewer_s1_cube.py` writes the cube into the work folder.
+  - To update it: rebuild the stack and the cube, copy `pixel_cube_s1/` to the MassMarsh web share (William does or
+    approves the copy; MassMarsh data never go to a third-party host), then run
+    `python -u scripts/build_inundation_viewer_data.py --sensors sentinel1` and commit `levels_sentinel1.json`,
+    `grid_sentinel1.json`, `cells_sentinel1.json` and `index.json`. The page switches a satellite on when `index.json`
+    lists it, so never commit an `index.json` that lists a satellite whose cube is not reachable. The page asks for
+    blocks under the `data` stamp of the share's `version.json`: when blocks are replaced on the share, a browser that
+    has read them before can keep its old copy until that stamp changes or its own cache expires.
+  - Local trial of a rebuilt cube before it is copied: `ln -s /home/williamcoast/Desktop/Projects/TidePixelExplorer/s1_cube
+    _s1cube` in the site folder, run the build with `--sensors sentinel1 --s1-base /_s1cube/`, serve the folder locally.
+    Do not commit the files of a trial run (`grid_sentinel1.json` then points at the local copy).
+  - Check after a copy (reads the pixel from marsh01, compares it with the stack, prints the digest the page gives):
+    `python scripts/check_inundation_viewer_series.py --sensor sentinel1 --lat 42.720349 --lon -70.818984 --stack /home/williamcoast/Desktop/Projects/TidePixelExplorer/s1_stack`
+- Working files (cube cache, Sentinel-1 scenes, logs) live outside the repo in
+  `/home/williamcoast/Desktop/Projects/TidePixelExplorer`.
+- Other marshes and map layers (2026-12-07). `data/inundation-viewer/m/` (15.9 MB, 1,231 files) is written by
+  `python -u scripts/build_inundation_viewer_marshes.py` from the statewide run in
+  `/home/williamcoast/Desktop/Projects/TidePixelExplorer/ma_marshes/` (`ma_build.py`, `ma_run.py`, `ma_features.py`;
+  write-up: `inundation_methods/RESULTS.md` sections 17 and 18). Nothing is fetched by that script.
+  - `marshes.json` (the list: stretch of coast, tide station, mean sea level and mean high water of each station's
+    level series, which satellites have tables) and `outlines.geojson`. Landsat: 460 complexes; Sentinel-2: 123 (the
+    20 m cube holds no more); radar: the Great Marsh only.
+  - `c<id>_grid_<sensor>.json` and `c<id>_cells_<sensor>.json` per complex, in the formats of the Great Marsh tables,
+    with two more columns per cell: `start_cm_int16` (the water level at which the cell starts to flood) and the delay
+    stored as delay + 60. Feature shares come from William's pool and channel / ditch layers (`ma_features.py`).
+  - `levels_<sensor>_<station>.json`: one table per tide station (34), shared by the complexes on that station; the
+    levels at 17 delays (-60 to 180 minutes) are stored as base64 int16 millimetres (`pred_i16`, `obs_i16`).
+  - `c3_overlay_<sensor>.json`: the flooding level of the Great Marsh cells, for the map layer only. The Great Marsh
+    keeps its own tables for everything else, so its plots are unchanged (same series digests as before).
+  - The tool: a marsh list and a click inside any outline switch the marsh (`setMarsh`); "Map layer" colours every
+    pixel by its flooding level or its tide delay on a canvas of its own (`overlayData`, `drawOverlay`); links carry
+    `mx=<complex id>` and `ov=level|delay`.
+  - Pixels without readings (2026-12-08). Where the cube holds no reading at all for marsh cells of a complex, its
+    grid table carries a second bitmap on the same lattice window: `nodata_mask` (with `nodata_cells`, and
+    `nodata_in_grid` = how many of them are cells of `mask`). A cell is in it when it touches the outline and is not
+    in the cube, or is in the cube and empty on every pass (`no_readings` in the build script; the count of
+    `ma_marshes/cube_holes_check.py`). The Great Marsh takes the bitmap from `c3_overlay_<sensor>.json`. Sentinel-2:
+    69,743 of 585,872 marsh cells (11.9 %; its imagery was downloaded around pool clusters only, and the downloader
+    blanked ground where two download boxes overlap); Landsat: 2,202 of 307,399 (0.7 %; 97 % of them on the rim of
+    an outline, mostly single cells). The page draws them as a plain see-through grey in both map layers
+    (`GAP_WASH`, `gapImage`, `drawOverlay`; hatched for a few hours on 2026-12-08, which William found ugly), lists
+    them in the legend, and a click on one says that the data set holds no readings there (`gapText`). The grey is
+    only 8 to 10 OKLab units from the nearest layer colour, so it leans on the legend row, the missing square lines
+    and the pointer text. The radar cube was not checked for such cells.
+  - Landsat footprints. The Landsat cube holds readings on two footprints: the stacks of path 011 rows 031 and 032
+    put a reading one pixel (30 m) north of where every other stack puts it. Measured against Earth Engine in six
+    tiles (`python -u scripts/check_inundation_viewer_landsat_footprint.py --tile <tile>`, 211 comparisons, all exact). South
+    of about 42.3 N path 011 arrives only through row 031, so a cube cell there mixes its own ground with the pixel to
+    the north. The Great Marsh tables leave the few affected passes out (`north_pixel`); for the other marshes
+    `m/landsat_stacks.json` lists the affected passes per cube tile and the page reads them from the pixel one row
+    south (`stackPicks`, `pixelSeriesStacks`; the same rule as `ma_build.landsat_listing`). Eight test pixels in eight
+    marshes gave the same series in the page and in the Python build (2026-12-07).
+  - Rebuild after a change of the cubes: rerun `ma_build.py`, `ma_features.py`, `ma_run.py` in the work folder, then
+    `scripts/build_inundation_viewer_marshes.py`, and commit `data/inundation-viewer/m/`.

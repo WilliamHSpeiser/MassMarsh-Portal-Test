@@ -1,0 +1,40 @@
+{
+ "complex": 3,
+ "name": "Great Marsh, Massachusetts",
+ "generated": "2026-12-08 00:48 UTC",
+ "datum": "NAVD88",
+ "units": "m",
+ "mhw": 1.248,
+ "msl": -0.092,
+ "sensors": {
+  "landsat": {
+   "label": "Landsat",
+   "pixel_m": 30.0,
+   "passes": 538,
+   "first": "1984-05-02",
+   "last": "2026-10-05",
+   "cells": 48667,
+   "cell_table": true,
+   "passes_usable": 386
+  },
+  "sentinel2": {
+   "label": "Sentinel-2",
+   "pixel_m": 20.0,
+   "passes": 380,
+   "first": "2015-09-18",
+   "last": "2026-09-15",
+   "cells": 102133,
+   "cell_table": true,
+   "passes_usable": 316
+  },
+  "sentinel1": {
+   "label": "Sentinel-1",
+   "pixel_m": 10.0,
+   "passes": 783,
+   "first": "2015-03-19",
+   "last": "2026-12-05",
+   "cells": 375566,
+   "cell_table": true
+  }
+ }
+}

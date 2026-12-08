@@ -1,0 +1,129 @@
+/* Inundation Viewer (experimental page): the pieces of the tool's own panel block and its notes on the map.
+   The page layout, the 420 px side panel, the title row and the Back button are the portal's (pool-viewer.css and
+   massmarsh/portal.css); this file is linked after them, and its panel rules are scoped to .tp-panel, the block the
+   tool puts into the side panel. Until 2026-12-08 this was tools/tide-pixel-explorer.css of enviroviewer.com. */
+.tp-panel [hidden], .tp-hint[hidden], .tp-cap[hidden], .tp-legend[hidden] { display: none !important; }
+
+.tp-thin { height: 1px; background: #999; margin: 10px 0; }
+.tp-thin.navy { background: #00008B; }
+.tp-thin.light { background: #ccc; margin: 14px 0 8px 0; }
+
+.tp-p { margin: 4px 0 6px 0; }
+.tp-h { font-weight: bold; margin: 10px 0 4px 0; }
+.tp-note { font-size: 11px; color: #666; margin: 4px 0 2px 0; min-height: 2.7em; }
+.tp-small { font-size: 11px; color: #666; margin: 2px 0; }
+.tp-prompt { font-size: 14px; font-weight: bold; color: #c00; margin: 8px 0 4px 0; }
+.tp-status { font-size: 11px; color: #888; font-style: italic; min-height: 1.2em; }
+.tp-status.err { color: #c00; font-style: normal; }
+.tp-status.busy::before { content: ''; display: inline-block; width: 0.6em; height: 0.6em; margin-right: 0.45em; border-radius: 50%; border: 2px solid #ccc; border-top-color: #881c1c; animation: tp-spin 0.8s linear infinite; vertical-align: -0.05em; }
+@keyframes tp-spin { to { transform: rotate(360deg); } }
+.tp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+.tp-foot { margin-top: 10px; }
+
+/* Earth Engine ui.Button look, as in the portal, without the portal's button margins (the rows here space themselves) */
+.tp-panel button {
+  font: bold 12px Roboto, Arial, sans-serif; color: #222; padding: 8px 14px; margin: 0;
+  background: #f5f5f5; border: 1px solid #d0d0d0; border-radius: 3px; cursor: pointer; text-align: center;
+}
+.tp-panel button:hover:not(:disabled) { background: #e9e9e9; }
+.tp-panel button:disabled { opacity: 0.45; cursor: default; }
+.tp-panel button.small { font-size: 11px; padding: 4px 10px; }
+.tp-panel button.x { font-size: 10px; padding: 2px 7px; }
+.tp-panel select { font: bold 12px Roboto, Arial, sans-serif; padding: 4px 6px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #222; max-width: 100%; text-align: left; }
+
+/* satellite / index toggles: one row of joined buttons, the chosen one in the accent colour */
+.tp-seg { display: flex; border: 1px solid #d0d0d0; border-radius: 3px; overflow: hidden; }
+.tp-panel .tp-seg button { flex: 1 1 0; min-width: 0; border: 0; border-radius: 0; padding: 6px 4px; line-height: 1.25; }
+.tp-panel .tp-seg button + button { border-left: 1px solid #d0d0d0; }
+.tp-seg button b { display: block; font-weight: bold; }
+.tp-seg button span { display: block; font-weight: normal; font-size: 10px; color: #666; }
+.tp-panel .tp-seg button.on, .tp-panel .tp-seg button.on:hover { background: #881c1c; color: #fff; }
+.tp-seg button.on span { color: #f1d6d6; }
+
+/* pixel summary */
+#iv-pixel-info { margin: 2px 0 6px 0; }
+#iv-pixel-info .tp-h { font-size: 14px; margin: 4px 0 2px 0; }
+
+/* filters above the charts */
+.tp-filters { border: 1px solid #e3e3e3; border-radius: 4px; padding: 5px 8px 6px; margin: 6px 0; background: #fafafa; }
+.tp-lab { flex: 0 0 76px; font-size: 12px; color: #444; }
+.tp-quick { display: inline-flex; gap: 4px; }
+.tp-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px 4px; font-size: 11px; margin: 2px 0 0 0; }
+.tp-months label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
+.tp-months input { margin: 0; }
+
+/* charts (copied from the viewer: expand icon, near full-window modal, download links, axis controls) */
+.tp-chart-wrap { position: relative; width: 100%; margin: 6px 0 2px 0; }
+.tp-chart-wrap canvas { width: 100% !important; }
+.tp-chart-expand, .tp-panel button.tp-chart-expand { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; border: 0; background: transparent; box-shadow: none; color: #666; padding: 3px; cursor: pointer; opacity: 0.75; z-index: 2; line-height: 0; border-radius: 0; }
+.tp-chart-expand:hover, .tp-panel button.tp-chart-expand:hover:not(:disabled) { opacity: 1; color: #1a73e8; background: transparent; }
+.tp-chart-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 4px 0; color: #555; font-size: 11px; }
+.tp-panel .tp-chart-ctl select { font-size: 11px; font-weight: normal; padding: 1px 4px; }
+.tp-panel .tp-chart-ctl button { font-size: 11px; padding: 1px 8px; }
+.tp-chart-links { display: flex; gap: 8px; justify-content: flex-end; margin: 2px 0 6px 0; }
+.tp-panel .tp-chart-links button { font-size: 11px; padding: 2px 10px; }
+.tp-caption { font-size: 10px; color: #888; margin: 2px 0 6px 0; }
+
+.tp-chart-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 7000; display: flex; align-items: center; justify-content: center; font-family: Roboto, Arial, sans-serif; }
+.tp-chart-modal-box { position: relative; background: #fff; border-radius: 6px; width: 92vw; height: 90vh; max-width: 1700px; display: flex; flex-direction: column; padding: 36px 24px 14px; box-sizing: border-box; box-shadow: 0 8px 30px rgba(0,0,0,0.5); }
+.tp-chart-modal-x { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border: 0; background: transparent; color: #444; cursor: pointer; border-radius: 15px; padding: 4px; line-height: 0; }
+.tp-chart-modal-x:hover { background: #eee; color: #000; }
+.tp-chart-modal-chart { flex: 1 1 auto; min-height: 0; }
+.tp-chart-modal-chart .tp-caption { font-size: 13px; text-align: center; }
+.tp-chart-modal-foot { text-align: center; padding-top: 10px; }
+.tp-chart-modal-foot button { font: bold 14px Roboto, Arial, sans-serif; color: #222; padding: 6px 22px; margin: 0 4px; background: #f5f5f5; border: 1px solid #d0d0d0; border-radius: 3px; cursor: pointer; }
+.tp-chart-modal-foot button:hover { background: #e9e9e9; }
+
+/* collapsible blocks: the data table and the notes */
+.tp-details { margin: 6px 0; }
+.tp-details summary { cursor: pointer; font-weight: bold; font-size: 12px; color: #881c1c; padding: 2px 0; }
+.tp-details p { font-size: 12px; color: #333; margin: 6px 0; line-height: 1.45; }
+#iv-table { max-height: 260px; overflow: auto; border: 1px solid #e3e3e3; margin-top: 4px; }
+#iv-table table { border-collapse: collapse; width: 100%; font-size: 11px; font-variant-numeric: tabular-nums; }
+#iv-table th { position: sticky; top: 0; background: #f5f5f5; text-align: right; font-weight: bold; padding: 3px 6px; border-bottom: 1px solid #ccc; white-space: nowrap; }
+#iv-table td { text-align: right; padding: 2px 6px; border-bottom: 1px solid #f0f0f0; white-space: nowrap; }
+#iv-table th:first-child, #iv-table td:first-child, #iv-table th:nth-child(3), #iv-table td:nth-child(3) { text-align: left; }
+
+/* map furniture */
+.tp-grid-canvas { position: absolute; left: 0; top: 0; pointer-events: none; }
+.leaflet-container.tp-over-cell, .leaflet-container.tp-over-cell .leaflet-interactive { cursor: pointer !important; }
+/* the hint sits one row down, clear of the portal's tool switcher (top right) and zoom buttons (top left); on a narrow map it wraps between them */
+.tp-hint { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 800; background: rgba(255,255,255,0.92); color: #881c1c; font: bold 13px Roboto, Arial, sans-serif; padding: 5px 12px; border-radius: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.3); pointer-events: none; width: max-content; max-width: calc(100% - 130px); text-align: center; }
+.tp-cap { position: absolute; left: 10px; bottom: 30px; z-index: 800; background: rgba(255,255,255,0.88); color: #222; font: 12px Roboto, Arial, sans-serif; padding: 4px 9px; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.3); pointer-events: none; }
+.tp-cap .sw { display: inline-block; width: 11px; height: 11px; border: 2px solid #ffe600; box-shadow: 0 0 0 1px rgba(0,0,0,0.6); vertical-align: -2px; margin: 0 4px 0 8px; }
+
+/* tide delay, season switch, flooding-point options and their result table */
+.tp-check { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #333; cursor: pointer; }
+.tp-check input[type=checkbox] { margin: 0; }
+.tp-fit-row { align-items: flex-start; }
+.tp-fit-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; flex: 1 1 0; min-width: 0; }
+.tp-fit-opts label { white-space: nowrap; }
+.tp-fit-opts label:last-child { grid-column: 1 / -1; }
+.tp-panel #iv-cut { width: 58px; font: 12px Roboto, Arial, sans-serif; padding: 1px 3px; border: 1px solid #ccc; border-radius: 3px; }
+.tp-fit-table { margin: 2px 0 6px 0; }
+.tp-fit-table table { border-collapse: collapse; width: 100%; font-size: 11px; font-variant-numeric: tabular-nums; }
+.tp-fit-table th { text-align: left; font-weight: bold; padding: 3px 5px; border-bottom: 1px solid #ccc; background: #f5f5f5; }
+.tp-fit-table td { padding: 3px 5px; border-bottom: 1px solid #eee; vertical-align: top; }
+.tp-fit-table tr.weak td { color: #888; }
+.tp-warn { color: #a04000; }
+
+/* marsh list and map layer (2026-12-07) */
+.tp-marsh-row select { flex: 1 1 auto; min-width: 0; }
+.tp-marsh-note { min-height: 0; margin-bottom: 4px; }
+.tp-legend { position: absolute; right: 10px; bottom: 44px; z-index: 800; width: 250px; max-width: 62%; background: rgba(255,255,255,0.93); color: #222; font: 12px Roboto, Arial, sans-serif; padding: 7px 10px 6px 10px; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+.tp-legend-title { font-weight: bold; margin-bottom: 5px; }
+.tp-legend-bar { height: 12px; border: 1px solid #999; }
+.tp-legend-ticks { display: flex; justify-content: space-between; font-size: 11px; margin-top: 2px; }
+.tp-legend-note { font-size: 11px; color: #555; margin-top: 3px; }
+/* pixels without readings: the swatch is the plain grey they have on the map */
+.tp-legend-gap { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #222; margin-top: 5px; }
+.tp-legend-gap .sw { flex: none; width: 24px; height: 12px; border: 1px solid #999; background: #8e8e8a; }
+.tp-legend-read { font-size: 11px; color: #222; margin-top: 2px; min-height: 1.3em; }
+/* stacked layout: the legend reaches across the map, so it sits clear of the caption in the bottom left corner */
+@media (max-width: 800px) { .tp-legend { bottom: 60px; } }
+/* Imagery / Street map switch, a small joined pair in the panel under the map layer choice */
+.tp-base { display: inline-flex; border: 1px solid #d0d0d0; border-radius: 3px; overflow: hidden; }
+.tp-panel .tp-base button { font-size: 11px; padding: 3px 12px; border: 0; border-radius: 0; }
+.tp-panel .tp-base button + button { border-left: 1px solid #d0d0d0; }
+.tp-panel .tp-base button.on, .tp-panel .tp-base button.on:hover { background: #881c1c; color: #fff; }
+.tp-base-row { margin-top: 6px; }
