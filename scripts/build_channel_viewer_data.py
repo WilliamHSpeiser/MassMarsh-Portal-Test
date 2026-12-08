@@ -15,20 +15,23 @@ Output (publish by copying the folder to /mnt/marsh01web/massmarsh_rs/channels/;
                               and for a classed layer "class_names", "cls": [index into class_names], "prob": [ditch probability or null],
                               "prob_lo", "prob_hi" (range over the stretches), "cl_m" (centerline metres), "n_str" (stretches)}
   readme.txt
-The ditch layer's probability: the classifier scores centerline stretches (layer centerlines, column prob), not polygons, so a
+The ditch layer's probability: the snap model scores centerline stretches (layer centerlines, column prob), not polygons, so a
 polygon part gets the length-weighted mean of the stretches whose midpoints lie inside it (a midpoint on the outline goes to the
-nearest part within 1 m). Parts without a stretch (channel throughout by the width rule, or too small to thin) get null.
+nearest part within 1 m). Parts without a stretch (channel throughout by the width rule, or too small to thin) get null. Since
+7 Dec 2026 the ditch layer is the snap + model, no-straggler-rule file (Channel_and_Ditches/README.md): a part under a snapped
+digitized ditch line is ditch whatever its score, so class and score can disagree.
 The lidar_extract environment is used because gis_env's PROJ database does not open (reprojection would fail there).
 """
 import argparse, datetime, gzip, json, os, resource, sys, time
 import numpy as np, geopandas as gpd, pyogrio, shapely
 
 SRC_DIR = '/home/williamcoast/Desktop/Projects/Channel_Work/output_polygons/November2026/MA'
-DITCH_DESCRIPTION = ('The Lidar Extracted polygons cut into ditch parts and tidal-channel parts (Channel_Work/code/classify_ditch_channel.py, 19 Nov 2026): '
-                     'parts wider than 5 m are channel; the rest is thinned to centerline stretches that are classed first by rules (a digitized ditch line within '
-                     '5 m and parallel within 10 degrees, plus shape, grid, cross, branch, in-line and surroundings rules) and then by a gradient-boosting classifier '
-                     'fitted on 696 stretches judged by eye on 2025 imagery (held-out F1 0.92, recall 0.94, precision 0.91). The ditch probability is the '
-                     'classifier\'s probability that a stretch is a ditch (classed ditch at 0.5 or more); a polygon part shows the length-weighted mean of its stretches.')
+DITCH_DESCRIPTION = ('The merged 2021 lidar channel polygons (models v1 + A_w1_small_norim) cut into ditch parts and tidal-channel parts '
+                     '(Channel_Work/code/classify_ditch_channel.py --merged --snap --snap-model --no-straggler-rule, 7 Dec 2026): parts wider than 5 m are channel; '
+                     'the rest is thinned to centerline stretches. A stretch is a ditch where a digitized ditch line, snapped onto the channels, runs along half or '
+                     'more of it, or where a gradient-boosting model trained on those snapped labels (shape measures only, cross-fitted by marsh complex) scores it '
+                     '0.5 or more; a channel crossing a ditch stays channel through the crossing. On 696 stretches judged by eye: F1 0.90, recall 0.87, precision 0.92. '
+                     'The ditch score is that model\'s probability (length-weighted mean over a part\'s stretches); a part under a snapped ditch line is ditch whatever its score.')
 LAYERS = {
     'lidar': dict(label='Lidar Extracted', file='MA_2021_lidar_model_A_w1_small_norim.gpkg', model='A_w1_small_norim',
                   description='Channels predicted from the 2021 USGS lidar (0.5 m) by the MassMarsh lidar channel model A_w1_small_norim '
@@ -36,8 +39,8 @@ LAYERS = {
     'naip': dict(label='NAIP 2021', file='MA_2021_naip_model_A_w1_nrg_MA_CT06_norim.gpkg', model='A_w1_nrg_MA_CT06_norim',
                  description='Channels predicted from the 2021 Massachusetts NAIP imagery (0.6 m; near-infrared, red, green) by the MassMarsh imagery '
                              'channel model A_w1_nrg_MA_CT06_norim, trained on the polygons of the lidar model A_w1_small_norim over Massachusetts and Connecticut.'),
-    'ditch': dict(label='Lidar (Ditch Delineated)', file='Channel_and_Ditches/MA_2021_ditch_vs_channel_A_w1_small_norim_lines_and_shape.gpkg',
-                  gpkg_layer='polygon_parts', model='A_w1_small_norim + ditch_channel_model', description=DITCH_DESCRIPTION,
+    'ditch': dict(label='Channels and ditches (lidar 2021)', file='Channel_and_Ditches/MA_2021_ditch_vs_channel_v1_plus_A_w1_small_norim_snap_plus_model_no_straggler_rule.gpkg',
+                  gpkg_layer='polygon_parts', model='v1 + A_w1_small_norim, snap + model, no straggler rule', description=DITCH_DESCRIPTION,
                   classes=dict(field='class', names=['channel', 'ditch']),
                   prob=dict(gpkg_layer='centerlines', field='prob', weight='length_m', near_m=1.0)),
 }
@@ -132,8 +135,9 @@ def build_layer(key, cfg, out, simplify_m, decimals, only):
                            'area_ha': {c: round(float(df['area_m2'].to_numpy()[cls == i].sum()) / 1e4, 1) for i, c in enumerate(names)}}
     if prob is not None:
         info['prob'] = {'source': f"{cfg['prob']['gpkg_layer']}.{cfg['prob']['field']}", 'scored': int((prob[4] > 0).sum()), 'unscored': int((prob[4] == 0).sum()),
-                        'note': 'Length-weighted mean of the ditch probability of the centerline stretches whose midpoints lie in the polygon part; '
-                                'null where the part has no stretch (channel throughout by the width rule, wider than 5 m, or too small to thin to a centerline).'}
+                        'note': 'Length-weighted mean of the snap model\'s ditch score of the centerline stretches whose midpoints lie in the polygon part; '
+                                'null where the part has no stretch (channel throughout by the width rule, wider than 5 m, or too small to thin to a centerline). '
+                                'A part under a snapped digitized ditch line is ditch whatever its score.'}
     t = time.time(); total = 0
     for cx in sorted(set(int(c) for c in complexes)):
         if only and cx not in only: continue

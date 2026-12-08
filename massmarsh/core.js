@@ -938,7 +938,8 @@ window.MM = (function () {
   }
 
   // ---------- imagery swipe (live view + GIF) of a feature: oldest colour image from 1990 on vs the newest, from the PMTiles archives ----------
-  // imagerySwipe(container, { geometry (Polygon/MultiPolygon/LineString/MultiLineString, lon/lat), name, pad = 15 m, minBox (m) })
+  // imagerySwipe(container, { geometry (Polygon/MultiPolygon/LineString/MultiLineString/Point, lon/lat), name, pad = 15 m, minBox (m),
+  //   center [lon, lat] + box (m): a fixed square there instead of the geometry's extent (huge features: the Channel Viewer's tidal networks) })
   var SW = { seq: 0, views: [], keep: null, docClick: false };
   var SRC_LABEL = { MassGIS: 'MassGIS', NHAP: 'NHAP', CapeCod: 'Cape Cod', AutoGeoreferencer: 'Georeferenced aerial', NAIP: 'NAIP' };
   function catYear(im) { var t = String(im.year), m = t.match(/(\d{4})/); return m ? +m[1] + (/\ds\b/.test(t) ? 5 : 0) : 9999; }
@@ -970,7 +971,8 @@ window.MM = (function () {
     if (typeof pmtiles === 'undefined') return;
     var fb = featureBbox({ geometry: o.geometry }); var u0 = toUtm(fb[0], fb[1]), u1 = toUtm(fb[2], fb[3]); var pad = o.pad || 15;
     var e0 = u0[0] - pad, n0 = u0[1] - pad, e1 = u1[0] + pad, n1 = u1[1] + pad;
-    if (o.minBox) { var cx = (e0 + e1) / 2, cy = (n0 + n1) / 2, half = Math.max(o.minBox, e1 - e0, n1 - n0) / 2; e0 = cx - half; e1 = cx + half; n0 = cy - half; n1 = cy + half; }
+    if (o.center && o.box) { var cu = toUtm(o.center[0], o.center[1]); e0 = cu[0] - o.box / 2; e1 = cu[0] + o.box / 2; n0 = cu[1] - o.box / 2; n1 = cu[1] + o.box / 2; }
+    else if (o.minBox) { var cx = (e0 + e1) / 2, cy = (n0 + n1) / 2, half = Math.max(o.minBox, e1 - e0, n1 - n0) / 2; e0 = cx - half; e1 = cx + half; n0 = cy - half; n1 = cy + half; }
     var c0 = fromUtm(e0, n0), c1 = fromUtm(e1, n1); var b = [c0[0], c0[1], c1[0], c1[1]]; var wM = e1 - e0, hM = n1 - n0;
     container.appendChild(el('div', 'pv-thin')); var note = el('div', 'pv-grey', 'Loading imagery...'); container.appendChild(note);   // own mini section under the chart notes
     function isRgb(im) { return !/_BW\b/i.test(im.key || '') && !/^(AutoGeoreferencer|NHAP)$/.test(im.source || ''); }
