@@ -90,7 +90,7 @@ window.MM = (function () {
   function dataV() { return S.dataStamp || DATA_VERSION; }   // server-side data stamp (marsh01 version.json, written by the satellite update) or the code version
   function poolsUrl(name) { return LOCAL ? DATA.pool + 'pools/' + name : serverUrl('pools/' + name + '?v=' + dataV()); }
   function loadPoolsFor(bbox) {
-    if (!poolIndex) poolIndex = getJSON(poolsUrl('index.json')).catch(function (e) { poolIndex = null; throw e; });
+    if (!poolIndex) poolIndex = stampReady.then(function () { return getJSON(poolsUrl('index.json')); }).catch(function (e) { poolIndex = null; throw e; });   // after the server probe: until then serverUrl points at marsh01 whether it answers or not
     return poolIndex.then(function (idx) {
       var pad = 0.05; var b = [bbox[0] - pad, bbox[1] - pad, bbox[2] + pad, bbox[3] + pad];
       var states = Object.keys(idx.states).filter(function (st) { return st === 'MA' && bboxIntersects(idx.states[st].bbox, b); });   // the public viewer shows Massachusetts only
@@ -105,15 +105,48 @@ window.MM = (function () {
     });
   }
   var DATA_VERSION = '20261020i';          // bumped when the repo data files change (server-side files are not versioned)
+  // Server failover. A rebooting server answers nothing for minutes, and a browser waits about two minutes (Linux) or 20 s (Windows)
+  // for such a connection. Every request to the MassMarsh servers therefore gives up when no response headers arrive within HEADERS_MS
+  // (the body may then take as long as it needs), and the probes that pick a server give up after PROBE_MS.
+  var PROBE_MS = 8000, HEADERS_MS = 15000;
+  function fetchTimed(url, opts, ms) {
+    ms = ms || HEADERS_MS; var ac = typeof AbortController === 'function' ? new AbortController() : null, o = {}, k;
+    for (k in (opts || {})) o[k] = opts[k];
+    if (ac) o.signal = ac.signal;
+    var timer = setTimeout(function () { if (ac) ac.abort(); }, ms);
+    return fetch(url, o).then(function (r) { clearTimeout(timer); return r; }, function (e) {
+      clearTimeout(timer); throw (ac && ac.signal.aborted) ? new Error('no answer from ' + url.split('/')[2] + ' within ' + Math.round(ms / 1000) + ' s') : e;
+    });
+  }
+  function statusOf(e) { var m = /^([0-9]{3}) /.exec(e && e.message || ''); return m ? +m[1] : 0; }   // HTTP status of a failed request (0 = network error or timeout)
+  function probeHost(base) {                                  // a server is up when it answers the Landsat cube index within PROBE_MS
+    return fetchTimed(base + CUBES['Landsat'].dir + 'cube_index.json?t=' + Date.now(), { cache: 'no-store' }, PROBE_MS)
+      .then(function (r) { if (!r.ok) throw new Error(r.status + ' cube index'); return r.json(); }).then(function (idx) { return { base: base, idx: idx }; });
+  }
+  var healthP = null, healthT = 0;
+  function unhealthy(base) {                                  // does the current server fail its own probe (service down, share unmounted)? cached 30 s
+    if (!healthP || Date.now() - healthT > 30000) { healthT = Date.now(); healthP = probeHost(base).then(function () { return false; }, function () { return true; }); }
+    return healthP;
+  }
+  function serverFailover(url, e) {                           // a request to the current server failed: the same url on the other server when this one is down, else null
+    if (LOCAL || !S.serverBase) return Promise.resolve(null);
+    if (S.failedBase && S.serverBase !== S.failedBase && url.indexOf(S.failedBase) === 0) return Promise.resolve(S.serverBase + url.slice(S.failedBase.length));   // sent before the switch
+    if (url.indexOf(S.serverBase) !== 0) return Promise.resolve(null);
+    var st = statusOf(e);                                     // network error, timeout or 5xx: down; 403/404: down when the server cannot serve its cube index either
+    var down = (!st || st >= 500) ? Promise.resolve(true) : (st === 403 || st === 404) ? unhealthy(S.serverBase) : Promise.resolve(false);
+    return down.then(function (go) { if (!go) return null; return switchServer().then(function (base) { return base ? base + url.slice(S.failedBase.length) : null; }); });
+  }
   function getJSON(url) {
     var u = url.indexOf(DATA_BASE) === 0 ? url + '?v=' + DATA_VERSION : url;
-    return fetch(u).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); }).catch(function (e) {
-      // mid-session failover: when the MassMarsh server that answered at load stops responding (network error or 5xx),
-      // probe the other server and repeat the request there; later requests follow S.serverBase automatically
-      var onServer = !LOCAL && S.serverBase && url.indexOf(S.serverBase) === 0, netErr = !(e && /^[0-9]{3} /.test(e.message)) || /^5[0-9]{2} /.test(e && e.message || '');
-      if (!onServer || !netErr) throw e;
-      return switchServer().then(function (base) { if (!base) throw e; return fetch(base + url.slice(S.failedBase.length)).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); }); });
-    });
+    function get(x) { return fetchTimed(x).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); }); }
+    // mid-session failover: when the MassMarsh server that answered at load stops responding, probe the other server and repeat the
+    // request there; later requests follow S.serverBase automatically
+    return get(u).catch(function (e) { return serverFailover(u, e).then(function (u2) { if (!u2) throw e; return get(u2); }); });
+  }
+  function serverFetch(path, opts) {                          // non-JSON files of the chosen server (cube blocks, tide tables) with the same failover as getJSON; resolves to the Response
+    var url = serverUrl(path);
+    function get(x) { return fetchTimed(x, opts).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + path); return r; }); }
+    return get(url).catch(function (e) { return serverFailover(url, e).then(function (u2) { if (!u2) throw e; return get(u2); }); });
   }
   var switching = null;
   function switchServer() {                                   // try the other hosts once (shared promise while a switch is in flight)
@@ -121,8 +154,7 @@ window.MM = (function () {
     var from = S.serverBase; S.failedBase = from; var others = HOSTS.filter(function (h) { return h !== from; });
     switching = (function probe(i) {
       if (i >= others.length) return Promise.resolve(null);
-      return fetch(others[i] + CUBES['Landsat'].dir + 'cube_index.json?t=' + Date.now()).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(function (idx) { S.serverBase = others[i]; S.cubeIndex = idx; S.cubes['Landsat'] = idx; console.warn('MassMarsh server switched to ' + others[i]); return others[i]; })
+      return probeHost(others[i]).then(function (r) { S.serverBase = r.base; S.cubeIndex = r.idx; S.cubes['Landsat'] = r.idx; healthP = null; console.warn('MassMarsh server switched to ' + r.base); return r.base; })
         .catch(function () { return probe(i + 1); });
     })(0).then(function (base) { switching = null; return base; }, function () { switching = null; return null; });
     return switching;
@@ -132,12 +164,13 @@ window.MM = (function () {
     if (cache[name]) return cache[name];
     var urls = {
       complexes: DATA.pool + 'ma_complexes.geojson', cpools: DATA.pool + 'ma_complex_pools.json', cscenes: DATA.pool + 'ma_complex_scenes.json',
-      ditches: (LOCAL ? DATA.ditch + 'ma_ditches.geojson' : serverUrl('ditches/ma_ditches.geojson?v=' + dataV())), cditches: DATA.ditch + 'ma_complex_ditches.json',
-      units: (LOCAL ? DATA.portal + 'ma_units.geojson' : serverUrl('units/ma_units.geojson?v=' + dataV())), bboxes: DATA.portal + 'ma_bboxes.geojson', cunits: DATA.portal + 'ma_complex_units.json',
+      ditches: (LOCAL ? DATA.ditch + 'ma_ditches.geojson' : function () { return serverUrl('ditches/ma_ditches.geojson?v=' + dataV()); }), cditches: DATA.ditch + 'ma_complex_ditches.json',
+      units: (LOCAL ? DATA.portal + 'ma_units.geojson' : function () { return serverUrl('units/ma_units.geojson?v=' + dataV()); }), bboxes: DATA.portal + 'ma_bboxes.geojson', cunits: DATA.portal + 'ma_complex_units.json',
       upools: DATA.portal + 'ma_unit_pools.json', uditches: DATA.portal + 'ma_unit_ditches.json', utidal: DATA.portal + 'ma_unit_tidal.json', uvegfrac: DATA.portal + 'ma_unit_vegfrac.json',
       rasters: DATA.raster + 'rasters.json'
     };
-    var p = getJSON(urls[name]).then(function (d) {
+    var u = urls[name];                                       // server files wait for the server probe and its data stamp: until then serverUrl would point at marsh01 whether it answers or not
+    var p = (typeof u === 'function' ? stampReady.then(function () { return getJSON(u()); }) : getJSON(u)).then(function (d) {
       if (name === 'ditches') { d.byId = {}; d.features.forEach(function (f) { d.byId[f.properties.did] = f; }); }
       if (name === 'units') { d.byId = {}; d.features.forEach(function (f) { d.byId[f.properties.uid] = f; }); }
       if (name === 'complexes') { d.byId = {}; d.features.forEach(function (f) { d.byId[f.properties.id] = f; }); }
@@ -145,15 +178,18 @@ window.MM = (function () {
     }).catch(function (e) { delete cache[name]; throw e; });
     cache[name] = p; return p;
   }
-  // first MassMarsh web server that answers (cube index is the probe); the same base then serves imagery, lidar, vegfrac
-  var serverReady = (function tryHost(i) {
-    var base = LOCAL ? LOCAL_HOST : HOSTS[i];
-    return getJSON(base + CUBES['Landsat'].dir + 'cube_index.json?t=' + Date.now()).then(function (idx) { S.serverBase = base; S.cubeIndex = idx; S.cubes['Landsat'] = idx; return base; })
-      .catch(function () { return (!LOCAL && i + 1 < HOSTS.length) ? tryHost(i + 1) : (S.serverBase = null, S.cubeIndex = {}, S.cubes['Landsat'] = {}, null); });
-  })(0).then(function (base) {                                // the Sentinel-2 cube is optional: tools enable the sensor when its index exists
-    if (!base) { S.cubes['Sentinel-2'] = {}; return base; }
-    return getJSON(base + CUBES['Sentinel-2'].dir + 'cube_index.json?t=' + Date.now()).then(function (idx) { S.cubes['Sentinel-2'] = idx; }).catch(function () { S.cubes['Sentinel-2'] = {}; }).then(function () { return base; });
-  });
+  // The first MassMarsh web server that answers the cube-index probe serves everything else (cube, series, units, pools, imagery, lidar,
+  // vegfrac). All hosts are probed at once, so a silent marsh01 costs PROBE_MS and not the browser's connection timeout; the backup's
+  // answer is used only when the primary fails or stays silent.
+  var serverReady = (function () {
+    var probes = (LOCAL ? [LOCAL_HOST] : HOSTS).map(function (h) { var p = probeHost(h); p.catch(function () {}); return p; });
+    return probes.reduce(function (chain, p) { return chain.catch(function () { return p; }); }, Promise.reject(new Error('no server')));
+  })().then(function (r) { S.serverBase = r.base; S.cubeIndex = r.idx; S.cubes['Landsat'] = r.idx; if (!LOCAL && r.base !== HOSTS[0]) console.warn('MassMarsh server: ' + r.base); return r.base; },
+            function () { S.serverBase = null; S.cubeIndex = {}; S.cubes['Landsat'] = {}; return null; })
+    .then(function (base) {                                   // the Sentinel-2 cube is optional: tools enable the sensor when its index exists
+      if (!base) { S.cubes['Sentinel-2'] = {}; return base; }
+      return getJSON(base + CUBES['Sentinel-2'].dir + 'cube_index.json?t=' + Date.now()).then(function (idx) { S.cubes['Sentinel-2'] = idx; }).catch(function () { S.cubes['Sentinel-2'] = {}; }).then(function () { return base; });
+    });
   function serverUrl(path) { return (S.serverBase || HOSTS[0]) + path; }
   var MAX_SHARDS = 12, shardCache = {}, shardPending = {};
   function loadShard(url) {                                   // small bounded cache of JSON shards (pool series, unit series)
@@ -631,7 +667,7 @@ window.MM = (function () {
   function tideStationFor(lat) { return lat >= 41.67 ? '8443970' : '8447930'; }   // Chatham / Nauset (~41.67 N) splits the two regimes
   var tideCache = {};
   function tideTable(station) {                              // tides/<station>.json: daily water level (m MLLW) at the ~15:30 UTC overpass + datums
-    if (!tideCache[station]) tideCache[station] = fetch(serverUrl('tides/' + station + '.json?v=' + dataV())).then(function (r) { if (!r.ok) throw new Error('tide table HTTP ' + r.status); return r.json(); }).then(function (t) { t.epochMs = Date.parse(t.epoch + 'T00:00:00Z'); return t; });
+    if (!tideCache[station]) tideCache[station] = serverFetch('tides/' + station + '.json?v=' + dataV()).then(function (r) { return r.json(); }).then(function (t) { t.epochMs = Date.parse(t.epoch + 'T00:00:00Z'); return t; });
     return tideCache[station];
   }
   function tideLevel(tab, ms) { var i = Math.round((ms - tab.epochMs) / 86400000); var v = tab.levels[i]; return (v === null || v === undefined) ? null : v; }
@@ -1226,7 +1262,7 @@ window.MM = (function () {
   }
   var IMG_SOURCE = { MassGIS: 'MassGIS', NHAP: 'NHAP', CapeCod: 'Cape Cod', AutoGeoreferencer: 'Georeferenced aerials', NAIP: 'NAIP' };
   var basemap = null, basemapLayer = null, catalogP = null, measureCtl = null, basemapCtl = null;
-  var stampReady = serverReady.then(function () { return fetch(serverUrl('version.json?t=' + Date.now()), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) { if (v && v.data) S.dataStamp = String(v.data); }).catch(function () {}); });
+  var stampReady = serverReady.then(function () { return fetchTimed(serverUrl('version.json?t=' + Date.now()), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) { if (v && v.data) S.dataStamp = String(v.data); }).catch(function () {}); });
   function imageryCatalog() { if (!catalogP) catalogP = serverReady.then(function () { return getJSON(serverUrl('imagery/catalog.json')); }).catch(function (e) { catalogP = null; throw e; }); return catalogP; }
   function catYear(im) { var t = String(im.year), m = t.match(/(\d{4})/); return m ? +m[1] + (/\ds\b/.test(t) ? 5 : 0) : 9999; }
   function areaBbox() { if (S.selection) return S.selection.bbox; var b = map.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]; }
@@ -1318,7 +1354,7 @@ window.MM = (function () {
     var c = cube(sensor); var ck = c.dir + key;
     if (S.blockCache[ck]) { S.blockCache[ck]._t = Date.now(); return S.blockCache[ck]; }
     var keys = Object.keys(S.blockCache); if (keys.length > MAX_BLOCKS) { keys.sort(function (a, b) { return S.blockCache[a]._t - S.blockCache[b]._t; }); keys.slice(0, keys.length - MAX_BLOCKS).forEach(function (k) { delete S.blockCache[k]; }); }
-    var p = fetch(serverUrl(c.dir + key + '.bin?v=' + dataV())).then(function (r) { if (!r.ok) throw new Error('no series block'); return r.arrayBuffer(); }).then(function (buf) {
+    var p = serverFetch(c.dir + key + '.bin?v=' + dataV()).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
       var dv = new DataView(buf); var hl = dv.getUint32(0, true);
       var hdr = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
       hdr.data = new Int16Array(buf.slice(4 + hl)); hdr.npix = hdr.pixels.length; hdr.nsc = hdr.days.length; hdr.res = c.res;
@@ -2020,7 +2056,7 @@ window.MM = (function () {
     S: S, map: map, canvas: canvas, layers: layers, tools: tools, registerTool: registerTool, startTool: startTool, switchTo: switchTo, boot: boot,
     EPOCH_MS: EPOCH_MS, DAY_MS: DAY_MS, YEAR_MS: YEAR_MS, START_YEAR: START_YEAR, MIN_FIT_OBS: MIN_FIT_OBS,
     PALETTES: PALETTES, LABELS: LABELS, MULTI_COLORS: MULTI_COLORS, SITE_COLORS: SITE_COLORS, SEG_COLORS: SEG_COLORS, SEG_TREND: SEG_TREND, SEASONS: SEASONS, CITATIONS: CITATIONS, DATA: DATA,
-    load: load, getJSON: getJSON, loadShard: loadShard, loadPoolSeries: loadPoolSeries, loadComplexSeries: loadComplexSeries, loadUnitSeries: loadUnitSeries, withTimeout: withTimeout, serverReady: serverReady, serverUrl: serverUrl,
+    load: load, getJSON: getJSON, loadShard: loadShard, loadPoolSeries: loadPoolSeries, loadComplexSeries: loadComplexSeries, loadUnitSeries: loadUnitSeries, withTimeout: withTimeout, serverReady: serverReady, serverUrl: serverUrl, serverFetch: serverFetch, fetchTimed: fetchTimed,
     el: el, add: add, clearSide: clearSide, titlePanel: titlePanel, thin: thin, button: button, setStatus: setStatus, fmtDate: fmtDate, todayStr: todayStr, labelWithInfo: labelWithInfo, citation: citation, textModal: textModal, slider: slider, select: select, backButton: backButton, side: side,
     ringsOf: ringsOf, pointInRing: pointInRing, pointInPolys: pointInPolys, bboxOf: bboxOf, bboxIntersects: bboxIntersects, featureBbox: featureBbox, eachCoord: eachCoord, featureTouchesPolys: featureTouchesPolys, toUtm: toUtm, fromUtm: fromUtm, geodesicM: geodesicM, polysToGeoJSON: polysToGeoJSON,
     inSelection: inSelection, selectionPools: selectionPools, selectionDitches: selectionDitches, selectionScenes: selectionScenes, selectionUnits: selectionUnits, drawHighlight: drawHighlight, exitTool: exitTool, showLanding: showLanding, showAreaSelection: showAreaSelection,
