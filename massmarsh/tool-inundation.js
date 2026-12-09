@@ -28,7 +28,8 @@
      own tables (radar, water distance). In the Landsat cube the readings of path 011 rows 031 and 032 sit one pixel
      north of all others (measured against Earth Engine); in the other marshes the reading of a square on such a pass
      is taken from the pixel one row south (stackPicks, pixelSeriesStacks; the rule of ma_marshes/ma_build.py).
-   - Map layer: the water level at which each pixel starts to flood, or its tide delay, coloured on a canvas of its
+   - Map layer: the water level at which each pixel starts to flood, or its tide delay (drawn only on pixels that have
+     a flooding level, since 2026-12-08: elsewhere the delay is the value of the surroundings), coloured on a canvas of its
      own from the per-cell tables (one image per marsh and satellite, drawn through the same grid corners as the lines).
      Marsh pixels the data set holds no reading for (nodata_mask of the grid table: not in the cube, or in it and empty
      on every pass) are drawn as a plain see-through grey in both layers, so a gap in the data is not read as "no
@@ -265,12 +266,16 @@
     delay: { title: 'Tide delay (minutes behind the tide station)', unit: ' min', dec: 0 } };
   function overlayValue(sd, kind, k) {               // value of the cell at position k of the per-cell table, or null
     var c = sd.cells; if (!c) return null;
-    if (kind === 'level') return !c.start || c.start[k] === -32768 ? null : c.start[k] / 100;
-    return c.lag[k] === 255 ? null : c.lag[k] - c.lagOff;
+    var start = !c.start || c.start[k] === -32768 ? null : c.start[k] / 100;
+    if (kind === 'level') return start;
+    // The delay is drawn only on pixels that have a flooding level (William, 2026-12-08). The tables hold a delay for
+    // every pixel, but it is worked out from the pixels around it that flood often; on a pixel without a flooding
+    // level nothing of the tide is detected, so a delay drawn there would be the value of its surroundings, not a result.
+    return start === null || c.lag[k] === 255 ? null : c.lag[k] - c.lagOff;
   }
   // the layer of one marsh and satellite as an image with one pixel per grid cell, with its colour range
   function overlayData(sd, kind) {
-    if (!sd || !sd.cells || (kind === 'level' && !sd.cells.start)) return null;
+    if (!sd || !sd.cells || !sd.cells.start) return null;      // both layers need the flooding level: the delay is drawn only where there is one
     if (sd.ov[kind]) return sd.ov[kind];
     var g = sd.grid, n = kind === 'level' ? sd.cells.start.length : sd.cells.lag.length, vals = [], k = 0, v, i, j;
     // a pixel without any reading is drawn as a gap, whatever the table holds for it (it has the delay of its stretch of marsh)
@@ -350,14 +355,16 @@
     if (kind === 'none' || !cur) { box.hidden = true; return; }
     var ov = overlayData(cur, kind), O = OVERLAYS[kind]; box.hidden = false; box.innerHTML = '';
     box.appendChild(el('div', 'tp-legend-title', O.title));
-    if (!ov) { box.appendChild(el('div', 'tp-legend-note', 'Not worked out for this satellite here.')); return; }
-    if (!ov.count) box.appendChild(el('div', 'tp-legend-note', 'No pixel of this marsh has one.'));
+    if (!ov) { box.appendChild(el('div', 'tp-legend-note', kind === 'delay' && cur.cells ? 'Not shown for this satellite here: a delay is drawn only on pixels with a flooding level, and none is mapped for it.' : 'Not worked out for this satellite here.')); return; }
+    if (!ov.count) box.appendChild(el('div', 'tp-legend-note', kind !== 'delay' ? 'No pixel of this marsh has one.'
+      : (overlayData(cur, 'level') || {}).count ? 'No tide delay could be worked out for this marsh.' : 'No pixel of this marsh has a flooding level, so no delay is shown.'));
     else {
       var bar = el('div', 'tp-legend-bar'); bar.style.background = 'linear-gradient(to right, ' + RAMPS[kind].map(function (c) { return 'rgb(' + c.join(',') + ')'; }).join(', ') + ')'; box.appendChild(bar);
       var ticks = el('div', 'tp-legend-ticks'), fmt = function (v) { return kind === 'level' ? v.toFixed(1) : String(Math.round(v)); };
       ticks.appendChild(el('span', '', fmt(ov.lo) + ' or less')); ticks.appendChild(el('span', '', kind === 'level' ? ((ov.lo + ov.hi) / 2).toFixed(2) : fmt((ov.lo + ov.hi) / 2)));
       ticks.appendChild(el('span', '', fmt(ov.hi) + ' or more')); box.appendChild(ticks);
-      box.appendChild(el('div', 'tp-legend-note', ov.count.toLocaleString('en-US') + ' of ' + (ov.gaps ? 'the ' : '') + ov.cells.toLocaleString('en-US') + ' pixels' + (ov.gaps ? ' with readings' : '') + ' have one; the others stay clear'));
+      box.appendChild(el('div', 'tp-legend-note', ov.count.toLocaleString('en-US') + ' of ' + (ov.gaps ? 'the ' : '') + ov.cells.toLocaleString('en-US') + ' pixels' + (ov.gaps ? ' with readings' : '') +
+        (kind === 'delay' ? ' have a flooding level, and only those show a delay; the others stay clear' : ' have one; the others stay clear')));
     }
     if (ov.gaps) {                                   // the pixels the data set holds nothing for: the grey of the map
       var gp = el('div', 'tp-legend-gap'); gp.appendChild(el('span', 'sw'));
@@ -1157,12 +1164,13 @@
     var ovb = $('ov-seg').querySelectorAll('button'), hasCells = !!(cur && cur.cells), hasLevel = hasCells && !!cur.cells.start;
     for (var o = 0; o < ovb.length; o++) {
       var kind = ovb[o].dataset.v; ovb[o].classList.toggle('on', kind === S.overlay);
-      ovb[o].disabled = !!cur && ((kind === 'level' && !hasLevel) || (kind === 'delay' && !hasCells));
+      ovb[o].disabled = !!cur && !hasLevel && (kind === 'level' || kind === 'delay');      // the delay is drawn only on pixels with a flooding level
     }
     $('ov-note').textContent = S.overlay === 'level' ? (cur && !hasLevel ? 'The flooding level is not mapped for this satellite here.'
       : 'Colour: the water level at which the readings of a pixel start to change, from all its usable passes. A pixel stays clear when none was found: it does not flood as the satellite passes, floods on too few passes, or does not follow the tide.')
-      : S.overlay === 'delay' ? 'Colour: how long the tide takes to reach this stretch of marsh, from the pixels within about 1 km that flood often. The plot of a pixel uses this delay unless you pick another.'
-        : 'Colour every pixel by the water level at which it starts to flood, or by its tide delay.';
+      : S.overlay === 'delay' ? (cur && !hasLevel ? 'The tide delay is drawn only on pixels with a flooding level, and none is mapped for this satellite here.'
+        : 'Colour: how long the tide takes to reach this stretch of marsh, worked out from the pixels within about 1 km that flood often. Only pixels with a flooding level are coloured: where none was found, no delay can be detected either. The plot of a pixel uses the delay of its stretch of marsh unless you pick another.')
+        : 'Colour the pixels by the water level at which they start to flood, or by their tide delay.';
     if (S.overlay !== 'none' && cur && cur.grid.gaps) $('ov-note').textContent += ' Plain grey: the data set holds no ' + SENSORS[cur.key].name + ' readings for the pixel. That is a gap in the stored imagery, not a result.';
     renderLegend();
   }
@@ -1451,8 +1459,10 @@
     'marsh are not affected.</p> ',
     '<p><b>Map layers.</b> "Flooding level" colours every pixel by the water level at which its readings start ',
     'to change, worked out from all its usable passes (the same calculation as "start of the change" in the ',
-    'plot, run for every pixel of the state). "Tide delay" colours it by its delay. Pixels without a value stay ',
-    'clear. The level colours span the top 0.6 m of the marsh (flats and creek edges, which flood far lower, all ',
+    'plot, run for every pixel of the state). "Tide delay" colours the pixels that have a flooding level by their ',
+    'delay. Pixels without a flooding level stay clear in both layers: where no flooding level was found, no ',
+    'delay can be detected either (until 8 December 2026 the delay layer coloured those pixels too, with the ',
+    'delay of the pixels around them). The level colours span the top 0.6 m of the marsh (flats and creek edges, which flood far lower, all ',
     'take the lightest colour); the delay colours span the delays found in the marsh. Checked against lidar on pixels ',
     'without a mapped pool, creek or ditch, the flooding level follows the ground height one to one, with a ',
     'scatter of about 8 cm inside a marsh.</p> ',

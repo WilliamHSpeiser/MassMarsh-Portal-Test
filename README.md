@@ -122,9 +122,13 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     levels at 17 delays (-60 to 180 minutes) are stored as base64 int16 millimetres (`pred_i16`, `obs_i16`).
   - `c3_overlay_<sensor>.json`: the flooding level of the Great Marsh cells, for the map layer only. The Great Marsh
     keeps its own tables for everything else, so its plots are unchanged (same series digests as before).
-  - The tool: a click inside any outline switches the marsh (`setMarsh`); "Map layer" colours every
-    pixel by its flooding level or its tide delay on a canvas of its own (`overlayData`, `drawOverlay`); links carry
-    `mx=<complex id>` and `ov=level|delay`.
+  - The tool: a click inside any outline switches the marsh (`setMarsh`); "Map layer" colours the
+    pixels by their flooding level or their tide delay on a canvas of its own (`overlayData`, `drawOverlay`); links carry
+    `mx=<complex id>` and `ov=level|delay`. Since 2026-12-08 (William: "leave those pixels blank on the lag layer") the
+    delay is drawn only on pixels that have a flooding level (`overlayValue`). The tables still hold a delay for every
+    pixel, which the plot of a pixel uses; it is the value of the often-flooded pixels within about 1 km, not a result
+    of the pixel itself (only 16 % of the Sentinel-2 and 22 % of the Landsat pixels have a say in it). The radar has
+    no flooding-level table, so its delay layer is not offered.
   - Pixels without readings (2026-12-08). Where the cube holds no reading at all for marsh cells of a complex, its
     grid table carries a second bitmap on the same lattice window: `nodata_mask` (with `nodata_cells`, and
     `nodata_in_grid` = how many of them are cells of `mask`). A cell is in it when it touches the outline and is not
