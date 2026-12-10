@@ -295,6 +295,7 @@
   function trendIdx(key) { return TRENDS[key || (cur ? cur.key : S.sensor)] || null; }
   var WEAK = null;           // m/weak_landsat_index.json: the marshes that have flooding levels of the weak class (a level under a looser rule; Landsat only)
   var DIR_RGB = { '1': [213, 94, 0], '0': [205, 205, 205], '-1': [0, 114, 178] }, DIR_ALPHA = { '1': 255, '0': 120, '-1': 255 };
+  var WEAK_ALPHA = 95;          // cm per decade view, "Show: All": a weak pixel (change within twice its own uncertainty) is drawn pale, so that a patch of noise does not read as a finding (2026-12-10)
   var DIR_WORD = { '1': 'floods higher', '0': 'weak', '-1': 'floods lower' };      // William's words, 2026-12-09: strong, moderate, weak and nothing else
   function isTrend(kind) { return kind === 'trend' || kind === 'dir'; }
   var SURE_WORD = { all: 'all pixels with a result', '2': 'high confidence: strong and moderate only (beyond twice their uncertainty)', '3': 'strong only (beyond three times their uncertainty)', unsure: 'weak only (within twice their uncertainty)' };
@@ -351,12 +352,13 @@
       var ctx = cv.getContext('2d'), img = ctx.createImageData(g.ncol, g.nrow), d = img.data, stops = RAMPS[kind] || RAMPS.trend, last = stops.length - 1; k = 0;
       for (j = 0; j < g.nrow; j++) for (i = 0; i < g.ncol; i++) {
         if (!inMask(g, i, j)) continue;
-        v = overlayValue(sd, kind, k++); if (v === null || noData(g, i, j)) continue;
+        var kk = k++; v = overlayValue(sd, kind, kk); if (v === null || noData(g, i, j)) continue;
         var q = 4 * (j * g.ncol + i);
         if (kind === 'dir') { d[q] = DIR_RGB[v][0]; d[q + 1] = DIR_RGB[v][1]; d[q + 2] = DIR_RGB[v][2]; d[q + 3] = DIR_ALPHA[v]; continue; }
         var t = Math.max(0, Math.min(1, (v - out.lo) / (out.hi - out.lo))) * last, a = Math.min(last - 1, Math.floor(t)), f = t - a;
         d[q] = stops[a][0] + (stops[a + 1][0] - stops[a][0]) * f; d[q + 1] = stops[a][1] + (stops[a + 1][1] - stops[a][1]) * f;
         d[q + 2] = stops[a][2] + (stops[a + 1][2] - stops[a][2]) * f; d[q + 3] = 255;
+        if (kind === 'trend' && S.sure === 'all') { var tw = trendOf(sd, kk); if (tw && tw.cls === 0) d[q + 3] = WEAK_ALPHA; }
       }
       ctx.putImageData(img, 0, 0); out.canvas = cv;
     }
@@ -425,6 +427,9 @@
       var bar = el('div', 'tp-legend-bar'); bar.style.background = 'linear-gradient(to right, ' + RAMPS.trend.map(function (c) { return 'rgb(' + c.join(',') + ')'; }).join(', ') + ')'; box.appendChild(bar);
       var ticks = el('div', 'tp-legend-ticks'); ticks.appendChild(el('span', '', '-' + ov.hi + ' or less')); ticks.appendChild(el('span', '', '0')); ticks.appendChild(el('span', '', '+' + ov.hi + ' or more')); box.appendChild(ticks);
       var ends = el('div', 'tp-legend-ticks'); ends.appendChild(el('span', '', 'Floods lower')); ends.appendChild(el('span', '', 'Floods higher')); box.appendChild(ends);
+      if (S.sure === 'all') { var prow = el('div', 'tp-legend-key'), psw = el('span', 'sw'), pa = (0.85 * WEAK_ALPHA / 255).toFixed(2), r0 = RAMPS.trend[0], r1 = RAMPS.trend[RAMPS.trend.length - 1];
+        psw.style.background = 'linear-gradient(to right, rgba(' + r0.join(',') + ',' + pa + '), rgba(' + r1.join(',') + ',' + pa + '))'; prow.appendChild(psw);
+        prow.appendChild(el('span', '', 'Pale: weak (within twice its uncertainty)')); box.appendChild(prow); }
     }
     note(S.sure === 'all' ? num(ov.count) + ' of ' + (ov.gaps ? 'the ' : '') + num(ov.cells) + ' pixels' + (ov.gaps ? ' with readings' : '') + ' have a result; the others stay clear'
       : num(ov.count) + ' pixels shown: ' + SURE_WORD[S.sure]);
@@ -955,13 +960,17 @@
       c = f.g; out.level = c; out.value = sgn * (f.L + f.K / 2); f.total = f.K; minAbove = 4;
       out.curve = [{ x: lo, y: sgn * f.L }, { x: c, y: sgn * f.L }, { x: c, y: sgn * (f.L + f.K) }, { x: hi, y: sgn * (f.L + f.K) }];
     }
-    var nab = above(c), rise = idx.rise;
+    var nab = above(c), rise = idx.rise; out.nab = nab; out.need = minAbove;
     out.detail = nab + ' passes above it, fit explains ' + Math.round(100 * Math.max(0, f.r2)) + ' % of the scatter';
     if (edge(c)) out.why = 'no turn inside the water levels sampled';
-    else if (nab < minAbove) out.why = 'only ' + nab + ' passes above it';
+    else if (nab < minAbove) out.why = 'only ' + nab + (nab === 1 ? ' pass' : ' passes') + ' above it';
     else if (f.total < rise) out.why = 'the change (' + f.total.toFixed(2) + ') is too small to tell from scatter';
     else if (method === 'step' ? f.K < 3 * f.rmse : f.r2 < 0.25) out.why = 'the scatter is too large for a clear turn';
     else out.ok = true;
+    // tentative (the period lines of the change view; William, 2026-12-10: "i can visually see a 2015 to 2020 trend in the plots but you werent able to find
+    // them"): a break the rule turns down for too few passes above it or a little too much scatter, when it still has 3 passes above it and meets the
+    // looser rule of the weak class (rise 0.15 MNDWI, R2 0.15). Drawn dashed and called tentative; never a level of the map.
+    if (!out.ok && method === 'hinge' && !edge(c) && nab >= 3 && f.total >= 0.6 * rise && f.r2 >= 0.15) out.tentative = true;
     return out;
   }
 
@@ -1021,9 +1030,9 @@
         pointBorderWidth: 1.5, pointHoverRadius: (radius + 3) * fs, pointHoverBorderColor: '#222', pointHoverBorderWidth: 2, pointHitRadius: 12 });
     }
     if (withFits) view.periods.forEach(function (f) {      // one line per period, in the colour of its points
-      if (!f.ok || !f.curve) return;
-      var P = periods()[f.period];
-      ds.push({ type: 'line', label: P.label + ': floods from ' + f.level.toFixed(2) + ' m', data: f.curve, borderColor: P.color, backgroundColor: P.color, borderWidth: 3 * fs, pointRadius: 0, pointHitRadius: 0,
+      if ((!f.ok && !f.tentative) || !f.curve) return;
+      var P = periods()[f.period], tent = !f.ok;
+      ds.push({ type: 'line', label: P.label + (tent ? ': tentative, from ' : ': floods from ') + f.level.toFixed(2) + ' m', data: f.curve, borderColor: P.color, backgroundColor: P.color, borderWidth: (tent ? 2 : 3) * fs, borderDash: tent ? [7 * fs, 5 * fs] : [], pointRadius: 0, pointHitRadius: 0,
         pointStyle: 'line', fill: false, tension: 0, order: -2, isFit: true });
     });
     if (withFits) view.fits.forEach(function (f) {
@@ -1138,8 +1147,10 @@
     if (info.trend) box.appendChild(el('div', 'tp-small', info.trend.cls === 0 ? 'Change in flood level, ' + yrs + ': weak, no change shown (' + signed(info.trend.v, 1) + ' \u00b1 ' + info.trend.sd.toFixed(1) + ' cm per decade)'
       : 'Change in flood level, ' + yrs + ': ' + info.trend.strength + ', it ' + (info.trend.cls > 0 ? 'floods higher' : 'floods lower') + ', by ' + Math.abs(info.trend.v).toFixed(1) + ' \u00b1 ' + info.trend.sd.toFixed(1) + ' cm per decade'));
     if (view.periods.length) box.appendChild(el('div', 'tp-small', 'Start of flooding fitted on the passes of each period alone: ' + view.periods.map(function (f) {
-      return periods()[f.period].label + ' ' + (f.ok ? f.level.toFixed(2) + ' m' : 'no start found');
-    }).join('; ') + '. The coloured lines in the plot.'));
+      var lab = periods()[f.period].label + ' '; if (f.ok) return lab + f.level.toFixed(2) + ' m';
+      var why = /^only \d+ pass(es)? above it$/.test(f.why) ? f.why + ', ' + f.need + ' needed' : f.why, has = f.level !== null && f.level !== undefined;
+      return lab + (f.tentative ? 'tentative, ' + f.level.toFixed(2) + ' m (' + why + ')' : 'no line: ' + (has ? 'best break ' + f.level.toFixed(2) + ' m, ' : '') + why);
+    }).join('; ') + '. The coloured lines in the plot; a tentative one is dashed.'));
     var high = 0, noLevel = 0, top = -Infinity; good.forEach(function (p) { var x = levelOf(p); if (x === null || x === undefined) noLevel++; else { if (mhw !== null && x > mhw) high++; if (x > top) top = x; } });
     if (sensor.radar && isFinite(top)) box.appendChild(el('div', 'tp-small', 'The radar passes near 5:50 am and 5:40 pm Eastern Standard Time, when the big high tides do not occur: the highest water it has seen here is ' +
       top.toFixed(2) + ' m' + (info.elev !== null && info.elev !== undefined ? (top - info.elev > 0 ? ', ' + (top - info.elev).toFixed(2) + ' m above this square' : ', below this square') : '')));
@@ -1290,7 +1301,7 @@
         : isTrend(S.overlay) ? (cur && !(cur.cells && cur.cells.trend) ? (!PERIODS_OF[cur.key] ? 'The change is worked out from Landsat (1984 to 2026) and Sentinel-2 (2015 to 2026). Switch to one of them to see it.' : 'The change is not worked out for ' + sname + ' in this marsh: too few of its pixels follow the tide.')
           : S.overlay === 'dir' ? 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + '. Orange-red: floods higher (it takes a higher tide to flood it: accretion does that, and so do plants growing taller or denser). Blue: floods lower. Grey: weak, no change shown. ' +
             'Higher or lower means beyond twice the pixel\'s own uncertainty; about ' + chance + ' in 100 pixels would be marked by chance alone. It is worked out inside each satellite on its own, so a difference between satellites cannot make it. ' + showNote
-            : 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + ', in cm per decade (orange-red: floods higher; blue: floods lower). The median uncertainty of a pixel is \u00b1' + gt + ' cm per decade, so read patches, not single squares. ' + showNote)
+            : 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + ', in cm per decade (orange-red: floods higher; blue: floods lower). The median uncertainty of a pixel is \u00b1' + gt + ' cm per decade, so read patches, not single squares. Pale squares are weak: their change lies within twice their own uncertainty. ' + showNote)
           : 'Colour the pixels by the water level at which they start to flood, by their tide delay, or by the change in that flooding level.';
     if (S.overlay !== 'none' && cur && cur.grid.gaps) $('ov-note').textContent += ' Plain grey: the data set holds no ' + SENSORS[cur.key].name + ' readings for the pixel. That is a gap in the stored imagery, not a result.';
     renderLegend();
@@ -1635,13 +1646,14 @@
     'tide to flood the pixel than it used to: accretion does that, and so do plants that grew taller or denser; the two ',
     'cannot be told apart here. Each pixel has an uncertainty, measured by shuffling the years of the passes: typically ',
     '\u00b13.5 cm per decade for Landsat and \u00b115 for Sentinel-2. A pixel is strong when its change is beyond three times its own ',
-    'uncertainty, moderate beyond twice, weak otherwise. The layer opens on the cm per decade themselves, to be read in ',
+    'uncertainty, moderate beyond twice, weak otherwise. The layer opens on the cm per decade themselves, with the weak pixels drawn pale, to be read in ',
     'patches; the other view marks a pixel as flooding higher or lower only when it is strong or moderate. "Show" ',
     'picks the pixels: all of them, high confidence (strong and moderate), strong, or weak. For Landsat about 7 in 10 of ',
     'the high-confidence pixels are real and about 8 or 9 in 10 of the strong ones. For Sentinel-2, with only 11 years, it ',
     'is about 3 in 10: chance alone marks nearly as many, so its layer is mostly noise for now. With this layer on, the ',
     'plot of a clicked pixel splits its passes into periods (Landsat: 1984 to 1997, 1998 to 2011, 2012 to 2026; ',
-    'Sentinel-2: 2015 to 2020, 2021 to 2026) and draws the start of flooding of each as a line of its own colour, so a ',
+    'Sentinel-2: 2015 to 2020, 2021 to 2026) and draws the start of flooding of each as a line of its own colour (dashed and called tentative when ',
+    'the break has only 3 to 5 passes above it or a little too much scatter; where a period has no line, the pixel information says why), so a ',
     'shift can be seen. From Landsat, all marshes together, the marsh surface floods higher by 2.7 \u00b1 0.6 cm per decade, ',
     'in 60 of 67 marshes, while the sea rose 4.7. Open water and ground the tide never reaches read ',
     'the same through the years, so it is not a change in the satellites. The size differs by satellite (Landsat 5 +3.8, ',

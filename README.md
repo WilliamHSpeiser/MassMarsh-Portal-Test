@@ -133,7 +133,7 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     decreasing"; then: "Floods higher" and "Floods lower"; then: "Just make the map layer name "Change""). A fourth
     choice under "Map layer", for Landsat (1984 to 2026) and Sentinel-2 (2015 to 2026), with two views: floods
     higher / weak / floods lower (`ov=dir`) and cm per decade (`ov=trend`).
-    `data/inundation-viewer/m/c<id>_trend_landsat.json` (231 marshes) and `m/c<id>_trend_sentinel2.json` (204 marshes)
+    `data/inundation-viewer/m/c<id>_trend_landsat.json` (231 marshes) and `m/c<id>_trend_sentinel2.json` (250 marshes)
     hold per cell the change in flood level (mm per decade) and its uncertainty (the fields keep their first name,
     `give_or_take_...`: a byte for Landsat, a uint16 for Sentinel-2); `m/trend_landsat_index.json` and
     `m/trend_sentinel2_index.json` list the marshes that have a table and carry the rule and the numbers the texts
@@ -145,8 +145,8 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     change is fitted inside each satellite on its own (Landsat 5, 7, 8 and 9; Sentinel-2A and 2B) and combined; a
     pixel's uncertainty is the spread over 24 runs with the years of the passes shuffled; "floods higher" or "floods
     lower" means a change beyond twice that uncertainty. Landsat: 97,556 pixels have a result, 16,270 higher and
-    4,337 lower, about 6 in 100 expected by chance. Sentinel-2: 224,791 pixels, 11,082 higher and 7,100 lower, about
-    6 in 100 expected by chance, so most of its layer is noise for now; 882 pixels whose change or uncertainty is
+    4,337 lower, about 6 in 100 expected by chance. Sentinel-2: 239,579 pixels, 12,006 higher and 8,104 lower, about
+    6 in 100 expected by chance, so most of its layer is noise for now; 1,163 pixels whose change or uncertainty is
     beyond 10 m per decade are excluded. In the tool: `trendOf`, `overlayValue`, `overlayData` (kinds `dir`,
     `trend`), `renderTrendLegend`; the pointer and the pixel information give the change as value ± uncertainty,
     in cm per decade. Not offered for the radar. Rebuild after a rerun of `change_pooled.py` or of the statewide
@@ -189,6 +189,19 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     `m/landsat_stacks.json` lists the affected passes per cube tile and the page reads them from the pixel one row
     south (`stackPicks`, `pixelSeriesStacks`; the same rule as `ma_build.landsat_listing`). Eight test pixels in eight
     marshes gave the same series in the page and in the Python build (2026-12-07).
+  - Blank pixels, missing period lines and noise patches (2026-12-10; William pointed at Sentinel-2 pixels in the
+    Great Marsh and at Barnstable: a period without a line although its points rise, a patch of flat blue, a pixel
+    without a change colour: "why isnt the pixel color/change mapped there?"). Four changes, stamp 20261210e:
+    (1) the pixel information says why a period has no line ("no line: best break 1.56 m, only 1 pass above it, 6
+    needed"; `fitOne` keeps `nab`, `need`); (2) a period whose break the rule turns down, but which has 3 or more
+    passes above it and meets the looser rule of the weak class (rise 0.15 MNDWI, R2 0.15), gets a dashed line called
+    tentative (`tentative`; never a level of the map); (3) in the cm per decade view with "Show: All", weak pixels
+    (change within twice its own uncertainty) are drawn pale (`WEAK_ALPHA`), with a legend row: a patch that comes
+    from a few passes shared by all its pixels no longer reads as a finding; (4) Sentinel-2's change needs 20 clear
+    October to March passes of a satellite, not 30 (`S2_MIN_PASSES` in `ma_marshes/change_pooled.py`): 30 sat at the
+    median of what a Barnstable pixel has, so 56 % of that marsh's pixels with a flood level had no estimate.
+    Sentinel-2 tables rebuilt: 250 marshes (204), 239,579 pixels (224,791); the 15,069 added pixels are thin (median
+    uncertainty ±32 cm per decade) and nearly all weak. `RESULTS.md` sections 34 and 35.
   - Index readings outside -1 to 1 (2026-12-10, William: "filter out any indice values that's absolute value is
     greater than 1 - these are errors"; asked whether to take them out or to read them as -1 / +1: "Read as ±1"). A
     normalised difference leaves -1 to 1 only when one of its two bands reads negative: 0.18 % of the Landsat MNDWI
