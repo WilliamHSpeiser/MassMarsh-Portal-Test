@@ -38,7 +38,8 @@
      on the rim of an outline, under 1 % of the marsh pixels for either satellite.
    - Change (2026-12-09, two more map layers; Landsat 1984 to 2026 and, from the evening of that day, Sentinel-2 2015 to
      2026: William, "add the change maps for sentinel 2 as well ... Just make the map layer name Change"): the change in
-     the flooding level of a pixel, as floods higher / weak / floods lower (ov=dir) or in cm per decade (ov=trend).
+     the flooding level of a pixel, in cm per decade (ov=trend; the view the layer opens on since 2026-12-10, William: "make
+     the change layer default the cm/decade layer") or as floods higher / weak / floods lower (ov=dir).
      data/inundation-viewer/m/c<id>_trend_<satellite>.json holds, per cell, the trend and its uncertainty;
      m/trend_<satellite>_index.json lists the marshes that have one, the years and the numbers the legend quotes
      (scripts/build_inundation_viewer_trend.py, from TidePixelExplorer/ma_marshes/change_pooled.py; RESULTS.md sections
@@ -104,6 +105,12 @@
       note: 'VV is the like-polarised radar channel. Wind-ruffled water is about as bright as marsh in VV, so it shows flooding poorly. It is here for comparison.' }
   };
   function bandOf(idx) { return idx.radar ? idx.band + (S.avg3 ? '3' : '') : idx.band; }
+  // A stored index outside -1 to 1 is an error of the imagery: a normalised difference leaves that range only when one of
+  // its two bands reads negative. It is read as -1 or +1 (that band read as zero), as in the state-wide run since
+  // 2026-12-10 (William: such values are errors; "Read as ±1"). 0.18 % of the Landsat MNDWI readings, most of them of
+  // flooded pixels; none of Sentinel-2's. Radar brightness (dB) has no such range and is taken as stored.
+  var UNIT_BANDS = {}; Object.keys(INDEXES).forEach(function (k) { var x = INDEXES[k]; if (!x.radar && x.fixed[0] === -1 && x.fixed[1] === 1) UNIT_BANDS[x.band] = true; });
+  function stored(band, v, scale) { var x = v / scale; return UNIT_BANDS[band] ? (x > 1 ? 1 : x < -1 ? -1 : x) : x; }
   var SENSORS = {
     landsat: { name: 'Landsat', title: 'Landsat 5-9', pixel: '30 m', indexes: ['MNDWI', 'NDWI', 'NDVI', 'TMII'],
       platName: function (p) { return 'Landsat ' + p; },
@@ -657,7 +664,7 @@
       // piece of ground (the second is the pixel one further north). Sentinel-2: same ground, take the first that is clear.
       if (prev && (firstOnly || prev === 2)) continue;
       var vals = {}, any = false;
-      for (var b = 0; b < nb; b++) { var v = hdr.data[(b * hdr.npix + pi) * hdr.nsc + k]; if (v !== hdr.nodata) { vals[hdr.bands[b]] = v / hdr.scale; any = true; } }
+      for (var b = 0; b < nb; b++) { var v = hdr.data[(b * hdr.npix + pi) * hdr.nsc + k]; if (v !== hdr.nodata) { vals[hdr.bands[b]] = stored(hdr.bands[b], v, hdr.scale); any = true; } }
       seen[key] = any ? 2 : 1;
       if (!any) continue;
       var L = sd.levels[key];
@@ -706,7 +713,7 @@
         for (i = 0; i < picks.length && !vals[key]; i++) {
           if (picks[i][1] !== north) continue;
           var v = {}, any = false, sc = lists[key][picks[i][0]];
-          for (var b = 0; b < blk.hdr.bands.length; b++) { var x = blk.hdr.data[(b * blk.hdr.npix + pix) * blk.hdr.nsc + sc]; if (x !== blk.hdr.nodata) { v[blk.hdr.bands[b]] = x / blk.hdr.scale; any = true; } }
+          for (var b = 0; b < blk.hdr.bands.length; b++) { var x = blk.hdr.data[(b * blk.hdr.npix + pix) * blk.hdr.nsc + sc]; if (x !== blk.hdr.nodata) { v[blk.hdr.bands[b]] = stored(blk.hdr.bands[b], x, blk.hdr.scale); any = true; } }
           if (any) vals[key] = { v: v, day: blk.hdr.days[sc], plat: blk.hdr.plat[sc] };
         }
       }
@@ -1263,9 +1270,9 @@
     // map layer: a layer is offered when the tables of this marsh and satellite hold it
     var ovb = $('ov-seg').querySelectorAll('button'), hasCells = !!(cur && cur.cells), hasLevel = hasCells && !!cur.cells.start;
     for (var o = 0; o < ovb.length; o++) {
-      var kind = ovb[o].dataset.v, hasTrend = hasCells && !!cur.cells.trend; ovb[o].classList.toggle('on', kind === S.overlay || (kind === 'dir' && isTrend(S.overlay)));
-      ovb[o].disabled = !!cur && (kind === 'dir' ? !hasTrend : !hasLevel && (kind === 'level' || kind === 'delay'));      // the delay is drawn only on pixels with a flooding level; the change is Landsat's and Sentinel-2's
-      if (kind === 'dir') ovb[o].title = ovb[o].disabled ? (!PERIODS_OF[cur.key] ? 'Worked out from Landsat and Sentinel-2: switch to one of them' : 'Not worked out for ' + SENSORS[cur.key].name + ' in this marsh') : '';
+      var kind = ovb[o].dataset.v, hasTrend = hasCells && !!cur.cells.trend; ovb[o].classList.toggle('on', kind === S.overlay || (kind === 'trend' && isTrend(S.overlay)));
+      ovb[o].disabled = !!cur && (kind === 'trend' ? !hasTrend : !hasLevel && (kind === 'level' || kind === 'delay'));      // the delay is drawn only on pixels with a flooding level; the change is Landsat's and Sentinel-2's
+      if (kind === 'trend') ovb[o].title = ovb[o].disabled ? (!PERIODS_OF[cur.key] ? 'Worked out from Landsat and Sentinel-2: switch to one of them' : 'Not worked out for ' + SENSORS[cur.key].name + ' in this marsh') : '';
     }
     $('tr-row').hidden = !isTrend(S.overlay); $('tr-dir').classList.toggle('on', S.overlay === 'dir'); $('tr-cm').classList.toggle('on', S.overlay === 'trend');
     $('su-row').hidden = !isTrend(S.overlay); var sub = $('su-row').querySelectorAll('button'); for (var u = 0; u < sub.length; u++) sub[u].classList.toggle('on', sub[u].dataset.v === S.sure);
@@ -1314,7 +1321,7 @@
     $('cut').addEventListener('change', function () { var v = parseFloat(this.value); S.cut = isFinite(v) ? v : null; redo(); });
     var ovb = $('ov-seg').querySelectorAll('button');
     for (var o = 0; o < ovb.length; o++) (function (b) { b.addEventListener('click', function () {
-      if (b.disabled || S.overlay === b.dataset.v || (b.dataset.v === 'dir' && isTrend(S.overlay))) return;
+      if (b.disabled || S.overlay === b.dataset.v || (b.dataset.v === 'trend' && isTrend(S.overlay))) return;
       var was = changeView(); S.overlay = b.dataset.v; if (S.series && was !== changeView()) renderAll();      // the plot shows the change lines only while a change layer is on
       renderToggles(); scheduleGrid(); writeHash();
     }); })(ovb[o]);
@@ -1497,13 +1504,13 @@
     '<button type="button" data-v="none"><b>None</b><span>squares only</span></button> ',
     '<button type="button" data-v="level"><b>Flooding level</b><span>water level at which a pixel floods</span></button> ',
     '<button type="button" data-v="delay"><b>Tide delay</b><span>minutes behind the tide station</span></button> ',
-    '<button type="button" data-v="dir"><b>Change</b><span>floods higher or lower</span></button> ',
+    '<button type="button" data-v="trend"><b>Change</b><span>cm per decade</span></button> ',
     '</div> ',
     '<div class="tp-row" id="iv-tr-row" hidden> ',
     '<span class="tp-small">Show as:</span> ',
     '<span class="tp-pick"> ',
-    '<button type="button" class="small" id="iv-tr-dir">Floods higher / lower</button> ',
     '<button type="button" class="small" id="iv-tr-cm">cm per decade</button> ',
+    '<button type="button" class="small" id="iv-tr-dir">Floods higher / lower</button> ',
     '</span> ',
     '</div> ',
     '<div class="tp-row" id="iv-su-row" hidden> ',
@@ -1618,8 +1625,8 @@
     'take the lightest colour); the delay colours span the delays found in the marsh. Checked against lidar on pixels ',
     'without a mapped pool, creek or ditch, the flooding level follows the ground height one to one, with a ',
     'scatter of about 8 cm inside a marsh. Landsat pixels of the weak class are coloured too: their level passes only a ',
-    'looser rule (a rise of 0.15 MNDWI and R\u00b2 of 0.15, where the others pass 0.25 and 0.25). They are about 14 % more ',
-    'pixels and a little less exact (51 % within 15 cm of the lidar ground, the others 58 %); "Show" leaves them out or ',
+    'looser rule (a rise of 0.15 MNDWI and R\u00b2 of 0.15, where the others pass 0.25 and 0.25). They are about 13 % more ',
+    'pixels and a little less exact (52 % within 15 cm of the lidar ground, the others 58 %); "Show" leaves them out or ',
     'shows them alone. Sentinel-2 has no weak class: the same loosening makes its levels clearly worse.</p> ',
     '<p><b>Change.</b> For every Landsat or Sentinel-2 pixel that follows the tide, the tool works out the change in the ',
     'water level at which it floods, in cm per decade: Landsat over 1984 to 2026, Sentinel-2 over 2015 to 2026 (October ',
@@ -1628,14 +1635,14 @@
     'tide to flood the pixel than it used to: accretion does that, and so do plants that grew taller or denser; the two ',
     'cannot be told apart here. Each pixel has an uncertainty, measured by shuffling the years of the passes: typically ',
     '\u00b13.5 cm per decade for Landsat and \u00b115 for Sentinel-2. A pixel is strong when its change is beyond three times its own ',
-    'uncertainty, moderate beyond twice, weak otherwise. The first view marks a pixel as flooding higher or lower only ',
-    'when it is strong or moderate; the second view shows the cm per decade themselves, to be read in patches. "Show" ',
+    'uncertainty, moderate beyond twice, weak otherwise. The layer opens on the cm per decade themselves, to be read in ',
+    'patches; the other view marks a pixel as flooding higher or lower only when it is strong or moderate. "Show" ',
     'picks the pixels: all of them, high confidence (strong and moderate), strong, or weak. For Landsat about 7 in 10 of ',
     'the high-confidence pixels are real and about 8 or 9 in 10 of the strong ones. For Sentinel-2, with only 11 years, it ',
     'is about 3 in 10: chance alone marks nearly as many, so its layer is mostly noise for now. With this layer on, the ',
     'plot of a clicked pixel splits its passes into periods (Landsat: 1984 to 1997, 1998 to 2011, 2012 to 2026; ',
     'Sentinel-2: 2015 to 2020, 2021 to 2026) and draws the start of flooding of each as a line of its own colour, so a ',
-    'shift can be seen. From Landsat, all marshes together, the marsh surface floods higher by 2.6 \u00b1 0.6 cm per decade, ',
+    'shift can be seen. From Landsat, all marshes together, the marsh surface floods higher by 2.7 \u00b1 0.6 cm per decade, ',
     'in 60 of 67 marshes, while the sea rose 4.7. Open water and ground the tide never reaches read ',
     'the same through the years, so it is not a change in the satellites. The size differs by satellite (Landsat 5 +3.8, ',
     'Landsat 7 +2.3, Landsat 8 and 9 +0.3), so treat it as a first result.</p> ',
@@ -1679,6 +1686,10 @@
     'Outside the Great Marsh a single marsh rarely has enough such ground, so the ground of all marshes on the ',
     'same stretch of coast is pooled (from 1.5 m up where the tide is small); the Sentinel-2 passes of the ',
     'island marshes could not be checked.</p> ',
+    '<p><b>Index values outside -1 to 1.</b> An index of this kind cannot lie outside -1 to 1. The stored imagery ',
+    'holds a few such values all the same (about 2 in 1,000 Landsat readings, most of them of a flooded pixel; none ',
+    'for Sentinel-2): one of the two bands of the index reads below zero there. Since 10 December 2026 they are ',
+    'read as -1 or +1, in the plots and in the flooding levels and their change.</p> ',
     '<p><b>Winter points.</b> Ice that a winter tide leaves on the marsh itself is not caught by that check. The ',
     'marsh surface is only under water as the satellites pass (mid-morning) between October and March, so most ',
     'high-water points are cold-season points. The season colours and the month boxes are there to check them.</p> ',

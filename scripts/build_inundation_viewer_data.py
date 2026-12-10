@@ -29,6 +29,9 @@ what that ground usually reads in that calendar month (the lower quartile of the
 snow, ice, haze or cloud the masks let through; the page leaves those passes out of the plot and the fits unless asked.
 levels_<sensor>.json gets two more columns: usable (1 / 0) and ref_dep_milli (that median minus the month's usual
 value, x 1000; empty when too little reference ground was clear).
+Since 2026-12-10 an MNDWI outside -1 to 1 (one of its two bands reads negative; 0.18 % of the Landsat readings, none
+of Sentinel-2's) is read as -1 or +1 here, in the statewide run and in the page (William: such values are errors;
+"Read as ±1").
 
 Sensors
   landsat     the live Landsat cube (30 m, pixel_cube/ on the MassMarsh servers)
@@ -474,7 +477,7 @@ def pass_check(sensor, blocks, grid_json, in_cube, raw, pt):
             if not sel.size:
                 continue
             a = np.frombuffer(buf[4 + n:], '<i2').reshape(len(h['bands']), len(h['pixels']), len(h['days']))[h['bands'].index('mndwi')][sel].astype('float32')
-            a[a == h['nodata']] = np.nan; a /= h['scale']
+            a[a == h['nodata']] = np.nan; a /= h['scale']; np.clip(a, -1, 1, out=a)      # a reading outside -1 to 1 is read as -1 or +1 (as ma_run.in_range and the page)
             listed = {}
             for k, key in enumerate(zip(h['days'], h['plat'])):
                 listed.setdefault((int(key[0]), str(key[1])), []).append(k)

@@ -8,7 +8,8 @@ table (<work>/levels_<sensor>.csv, the unrounded table written by build_inundati
   - where the cell is (tile, row, column, block; centre of the true footprint),
   - the number of points and a SHA-256 of the whole series written as integers
     day:platform:second-of-day:h_pred mm:h_obs mm:every stored band as the cube holds it (index x 10000; radar dB x 100;
-    n = no value) ... (the page computes the same digest in the browser console: see the comment at the end of this file),
+    n = no value; since 2026-12-10 an index outside -1 to 1 counts as -1 or +1, as the page reads it)
+    ... (the page computes the same digest in the browser console: see the comment at the end of this file),
   - a few sample rows,
 and, with --ee N (Landsat only), reads the same ground pixel straight from the original scenes on Earth Engine for N of
 the passes and compares the three indices.
@@ -96,8 +97,13 @@ def main():
         rows.append(dict(day=day, plat=plat, sod=sod, h_pred=L.h_pred, h_obs=L.h_obs, **{b: int(v[i, k]) for i, b in enumerate(h['bands'])}))
     df = pd.DataFrame(rows).sort_values(['day', 'sod']).reset_index(drop=True)
     bands = list(h['bands']); nd = int(h['nodata'])
+    # what the page plots: an index outside -1 to 1 is read as -1 or +1 (since 2026-12-10); radar brightness is taken as stored
+    lim = int(h['scale']) if A.sensor in ('landsat', 'sentinel2') else None; shown = (lambda x: x if lim is None else max(-lim, min(lim, x)))
+    outside = 0 if lim is None else int(sum(1 for r in df.to_dict('records') for b in bands if r[b] != nd and abs(r[b]) > lim))
     canon = ','.join(':'.join([str(r['day']), str(r['plat']), str(r['sod']), r3mm(r['h_pred']), r3mm(r['h_obs'])]
-                              + ['n' if r[b] == nd else str(r[b]) for b in bands]) for r in df.to_dict('records'))
+                              + ['n' if r[b] == nd else str(shown(r[b])) for b in bands]) for r in df.to_dict('records'))
+    if lim is not None:
+        print(f'{outside} stored index values outside -1 to 1 (read as -1 or +1 in the digest, as the page does; the table below shows them as stored)')
     print(f'{len(df)} points; bands {bands}; sha256 {hashlib.sha256(canon.encode()).hexdigest()}')
     df['date'] = (np.datetime64('1984-01-01') + df.day.values.astype('timedelta64[D]')).astype(str)
     print(df.iloc[[i for i in (0, 50, 150, 250, 350, len(df) - 1) if i < len(df)]][['date', 'plat', 'sod', 'h_pred', 'h_obs'] + bands].to_string())

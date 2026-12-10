@@ -133,7 +133,7 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     decreasing"; then: "Floods higher" and "Floods lower"; then: "Just make the map layer name "Change""). A fourth
     choice under "Map layer", for Landsat (1984 to 2026) and Sentinel-2 (2015 to 2026), with two views: floods
     higher / weak / floods lower (`ov=dir`) and cm per decade (`ov=trend`).
-    `data/inundation-viewer/m/c<id>_trend_landsat.json` (229 marshes) and `m/c<id>_trend_sentinel2.json` (205 marshes)
+    `data/inundation-viewer/m/c<id>_trend_landsat.json` (231 marshes) and `m/c<id>_trend_sentinel2.json` (204 marshes)
     hold per cell the change in flood level (mm per decade) and its uncertainty (the fields keep their first name,
     `give_or_take_...`: a byte for Landsat, a uint16 for Sentinel-2); `m/trend_landsat_index.json` and
     `m/trend_sentinel2_index.json` list the marshes that have a table and carry the rule and the numbers the texts
@@ -144,8 +144,8 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     unless every pixel is a data cell of the tool's grid with the same whole-record flooding level in both. The
     change is fitted inside each satellite on its own (Landsat 5, 7, 8 and 9; Sentinel-2A and 2B) and combined; a
     pixel's uncertainty is the spread over 24 runs with the years of the passes shuffled; "floods higher" or "floods
-    lower" means a change beyond twice that uncertainty. Landsat: 94,265 pixels have a result, 15,608 higher and
-    4,249 lower, about 6 in 100 expected by chance. Sentinel-2: 224,843 pixels, 11,060 higher and 6,921 lower, about
+    lower" means a change beyond twice that uncertainty. Landsat: 97,556 pixels have a result, 16,270 higher and
+    4,337 lower, about 6 in 100 expected by chance. Sentinel-2: 224,791 pixels, 11,082 higher and 7,100 lower, about
     6 in 100 expected by chance, so most of its layer is noise for now; 882 pixels whose change or uncertainty is
     beyond 10 m per decade are excluded. In the tool: `trendOf`, `overlayValue`, `overlayData` (kinds `dir`,
     `trend`), `renderTrendLegend`; the pointer and the pixel information give the change as value ± uncertainty,
@@ -162,8 +162,8 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     (`PERIODS_OF`, `changeView`, `view.periods`).
   - Weak class of flooding levels (2026-12-09, William: "Yes, weak class"), Landsat only. Pixels without a level
     under the rule of the state-wide run (a rise of 0.25 MNDWI, R2 of 0.25) and with one under a looser rule (0.15,
-    0.15) are coloured in the flooding-level layer too: 16,040 pixels in 242 marshes, about 14 % more, a little less
-    exact (51 % within 15 cm of the lidar ground, the run's levels 58 %). `m/c<id>_weak_landsat.json` and
+    0.15) are coloured in the flooding-level layer too: 15,715 pixels in 242 marshes, about 13 % more, a little less
+    exact (52 % within 15 cm of the lidar ground, the run's levels 58 %). `m/c<id>_weak_landsat.json` and
     `m/weak_landsat_index.json` are written by `python -u scripts/build_inundation_viewer_weak.py` from
     `TidePixelExplorer/ma_marshes/ma_weak.py` (`RESULTS.md` section 29); the cell tables are untouched. In the tool:
     `isWeakCell`, "Show: All / Strong and moderate / Weak" (`wk=no|only`).
@@ -189,6 +189,20 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     `m/landsat_stacks.json` lists the affected passes per cube tile and the page reads them from the pixel one row
     south (`stackPicks`, `pixelSeriesStacks`; the same rule as `ma_build.landsat_listing`). Eight test pixels in eight
     marshes gave the same series in the page and in the Python build (2026-12-07).
+  - Index readings outside -1 to 1 (2026-12-10, William: "filter out any indice values that's absolute value is
+    greater than 1 - these are errors"; asked whether to take them out or to read them as -1 / +1: "Read as ±1"). A
+    normalised difference leaves -1 to 1 only when one of its two bands reads negative: 0.18 % of the Landsat MNDWI
+    readings, most of them of a flooded pixel, none of Sentinel-2's. Such a value is read as -1 or +1 in the page
+    (`stored`, for MNDWI, NDWI and NDVI; radar brightness is taken as stored), in the Great Marsh pass check
+    (`scripts/build_inundation_viewer_data.py`), in `scripts/check_inundation_viewer_series.py` (its digest follows the
+    page) and in the statewide run (`ma_run.in_range`, through which every step of `ma_marshes/` loads its readings).
+    All tables were built again that day from the rerun (`RESULTS.md` section 32; `ma_marshes/index_in_range_compare.py`
+    sets before and now side by side): Landsat levels 116,915 -> 119,015 pixels (2,280 gained, 180 lost; 88.5 % of
+    the others identical, 3,444 moved by more than 5 cm), agreement with lidar unchanged (58 % within 15 cm); the tide
+    delay changed for 2.7 % of the pixels of both satellites, by 5 minutes in the median, so Sentinel-2 levels moved
+    a little although its readings did not (304,028 -> 303,823; 98.0 % identical); no pass verdict changed; weak class
+    16,040 -> 15,715; Landsat change 94,265 -> 97,556 pixels. Two tables lost their marsh and were removed
+    (`c389_weak_landsat.json`, `c461_trend_sentinel2.json`).
   - Rebuild after a change of a cube, in this order (all in the Chapter3 environment; about 15 minutes, most of it the
     download): in `ma_marshes/` (1) delete `cube_index_<sensor>.json`, the statewide scripts' own copy of the cube's
     block list (left in place, blocks the cube gained are skipped without a word); (2) `python -u ma_fetch_blocks.py`

@@ -7,8 +7,9 @@ strong/clear to me ... see if we can make detection better"; after the test: "Ye
 What it is: the flooding-level layer colours a Landsat pixel when the break of its fitted line (flat, then rising)
 passes the rule of the state-wide run: a rise of 0.25 MNDWI at the highest pass and R2 of 0.25. The weak class holds
 the pixels that fail that rule and pass a looser one (rise 0.15, R2 0.15; otherwise the same). Tested on nine marshes
-and then run for every marsh: about 14 % more Landsat pixels get a level, a little less exact against lidar than the
-others (51 % within 15 cm of the ground, the run's levels 58 %), with no false levels. Landsat only: the same
+and then run for every marsh: about 13 % more Landsat pixels get a level, a little less exact against lidar than the
+others (52 % within 15 cm of the ground, the run's levels 58 %; 14 % and 51 % before 2026-12-10, when index readings
+outside -1 to 1 began to be read as -1 or +1), with no false levels. Landsat only: the same
 loosening makes the Sentinel-2 levels clearly worse. Analysis and write-up: TidePixelExplorer/ma_marshes/ma_weak.py,
 detect_rule_test.py and inundation_methods/RESULTS.md section 29.
 
@@ -28,6 +29,7 @@ import os
 import time
 
 import numpy as np
+import pandas as pd
 
 from build_inundation_viewer_trend import DATA, MA, tool_grid
 
@@ -37,6 +39,8 @@ RISE_WEAK, R2_WEAK, RISE_RUN, R2_RUN = 0.15, 0.15, 0.25, 0.25      # as ma_weak.
 def main():
     stamp = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime()); b64 = lambda a: base64.b64encode(a.tobytes()).decode(); marshes = {}; worst = 0.0; compared = 0; nbytes = 0; level_pixels = 0
     ids = sorted(int(f[1:-9]) for f in os.listdir(f'{MA}/results/landsat') if f.endswith('_weak.npz'))
+    # share within 15 cm of the lidar ground, all ground with lidar, every marsh: the line "every marsh" of ma_weak_summary.txt
+    W = pd.read_csv(f'{MA}/ma_weak_summary.csv'); share = lambda tag: int(round(float((W[f'{tag}_all_within15'] * W[f'{tag}_all_n']).sum() / W[f'{tag}_all_n'].sum())))
     for cid in ids:
         w = np.load(f'{MA}/results/landsat/c{cid}_weak.npz')['start_weak'].astype(float); run = np.load(f'{MA}/results/landsat/c{cid}.npz')['start'].astype(float)
         assert not (np.isfinite(w) & np.isfinite(run)).any(), f'marsh {cid}: a pixel has a level of the run and one of the weak class'
@@ -62,7 +66,7 @@ def main():
         path = f'{DATA}/m/c{cid}_weak_landsat.json'; json.dump(doc, open(path, 'w'), separators=(',', ':')); nbytes += os.path.getsize(path); marshes[str(cid)] = int(k.sum())
     assert worst <= 0.0051, f'the levels of the run differ by {100 * worst:.1f} cm between the analysis and the tool tables'
     index = dict(generated=stamp, sensor='Landsat', rule=dict(rise=RISE_WEAK, r2=R2_WEAK, run_rise=RISE_RUN, run_r2=R2_RUN), pixels=int(sum(marshes.values())), level_pixels=level_pixels,
-                 within_15cm_of_lidar_pct=dict(weak=51, run=58), source='TidePixelExplorer/ma_marshes/ma_weak.py; inundation_methods/RESULTS.md section 29', marshes=marshes)
+                 within_15cm_of_lidar_pct=dict(weak=share('weak'), run=share('level')), source='TidePixelExplorer/ma_marshes/ma_weak.py; inundation_methods/RESULTS.md section 29', marshes=marshes)
     json.dump(index, open(f'{DATA}/m/weak_landsat_index.json', 'w'), separators=(',', ':'))
     print(f'{len(marshes)} marshes with pixels of the weak class: {index["pixels"]:,} pixels (the run gave {level_pixels:,} pixels a level in the {len(ids)} marshes read)')
     print(f'checked against the tool tables: every weak pixel is a data cell of its marsh\'s Landsat grid without a level there; levels of the run compared on {compared:,} pixels, largest difference {100 * worst:.2f} cm')
