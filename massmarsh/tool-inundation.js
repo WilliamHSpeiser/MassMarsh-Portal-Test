@@ -39,11 +39,11 @@
    - Change (2026-12-09, two more map layers; Landsat 1984 to 2026 and, from the evening of that day, Sentinel-2 2015 to
      2026: William, "add the change maps for sentinel 2 as well ... Just make the map layer name Change"): the change in
      the flooding level of a pixel, as floods higher / weak / floods lower (ov=dir) or in cm per decade (ov=trend).
-     data/inundation-viewer/m/c<id>_trend_<satellite>.json holds, per cell, the trend and its give-or-take;
+     data/inundation-viewer/m/c<id>_trend_<satellite>.json holds, per cell, the trend and its uncertainty;
      m/trend_<satellite>_index.json lists the marshes that have one, the years and the numbers the legend quotes
      (scripts/build_inundation_viewer_trend.py, from TidePixelExplorer/ma_marshes/change_pooled.py; RESULTS.md sections
      25, 28 and 30). The trend is fitted inside each satellite on its own. The words are William's: a pixel is strong
-     beyond three times its own give-or-take, moderate beyond twice, weak otherwise; "Show" (su=2, 3, unsure) keeps the
+     beyond three times its own uncertainty, moderate beyond twice, weak otherwise; "Show" (su=2, 3, unsure) keeps the
      high-confidence pixels (strong and moderate), the strong ones or the weak ones. Sentinel-2's 11 years leave about
      7 in 10 of its marked pixels to chance; the note under the layer says so.
    - Weak class of flooding levels (2026-12-09, Landsat only; William: "Yes, weak class"): pixels without a level under
@@ -290,7 +290,7 @@
   var DIR_RGB = { '1': [213, 94, 0], '0': [205, 205, 205], '-1': [0, 114, 178] }, DIR_ALPHA = { '1': 255, '0': 120, '-1': 255 };
   var DIR_WORD = { '1': 'floods higher', '0': 'weak', '-1': 'floods lower' };      // William's words, 2026-12-09: strong, moderate, weak and nothing else
   function isTrend(kind) { return kind === 'trend' || kind === 'dir'; }
-  var SURE_WORD = { all: 'all pixels with a result', '2': 'high confidence: strong and moderate only (beyond twice their give-or-take)', '3': 'strong only (beyond three times their give-or-take)', unsure: 'weak only (within twice their give-or-take)' };
+  var SURE_WORD = { all: 'all pixels with a result', '2': 'high confidence: strong and moderate only (beyond twice their uncertainty)', '3': 'strong only (beyond three times their uncertainty)', unsure: 'weak only (within twice their uncertainty)' };
   var WEAK_WORD = { all: 'all', no: 'strong and moderate only (the rule of the run)', only: 'the weak class only' };
   // Change lines: with a change layer on, the plot of a pixel is split into periods (Landsat three, Sentinel-2 two), each with its own fitted line
   var PERIODS_OF = { landsat: [{ label: '1984 to 1997', y0: 1984, y1: 1997, color: OI.blue, shape: 'circle' }, { label: '1998 to 2011', y0: 1998, y1: 2011, color: OI.green, shape: 'triangle' },
@@ -299,21 +299,21 @@
   function periods() { return PERIODS_OF[S.sensor] || []; }
   function changeView() { return isTrend(S.overlay) && periods().length > 0; }
   function periodOf(p) { var y = new Date(p.ms).getUTCFullYear(), P = periods(); for (var k = 0; k < P.length - 1; k++) if (y <= P[k].y1) return k; return P.length - 1; }
-  // the change of the cell at position k of the per-cell table: cm per decade, its give-or-take, its class (1 floods higher, 0 weak, -1 floods lower), its strength, or null
+  // the change of the cell at position k of the per-cell table: cm per decade, its uncertainty, its class (1 floods higher, 0 weak, -1 floods lower), its strength, or null
   function trendOf(sd, k) {
     var c = sd.cells; if (!c || !c.trend || c.trend[k] === -32768) return null;
     var v = c.trend[k], g = c.trendSd[k], q = c.trendCls[k];      // the class as the analysis judged it on the unrounded numbers (int8 read as a byte: 255 is -1)
-    var cls = q === 255 ? -1 : q === 1 ? 1 : 0;     // strong: beyond three times the give-or-take; moderate: beyond twice; weak: the rest
+    var cls = q === 255 ? -1 : q === 1 ? 1 : 0;     // strong: beyond three times the uncertainty; moderate: beyond twice; weak: the rest
     return { v: v / 10, sd: g / 10, cls: cls, strength: cls === 0 ? 'weak' : Math.abs(v) > 3 * g ? 'strong' : 'moderate' };
   }
-  function trendText(t) { return t === null ? 'no change worked out' : (t.cls === 0 ? 'weak' : t.strength + ', ' + DIR_WORD[t.cls]) + ': ' + signed(t.v, 1) + ' cm per decade (give or take ' + t.sd.toFixed(1) + ')'; }
+  function trendText(t) { return t === null ? 'no change worked out' : (t.cls === 0 ? 'weak' : t.strength + ', ' + DIR_WORD[t.cls]) + ': ' + signed(t.v, 1) + ' \u00b1 ' + t.sd.toFixed(1) + ' cm per decade'; }
   // a Landsat pixel of the weak class: no flooding level under the rule of the run, one under the looser rule
   function isWeakCell(sd, k) { var c = sd.cells; return !!(c && c.weak && c.weak[k] !== -32768 && (!c.start || c.start[k] === -32768)); }
   function overlayValue(sd, kind, k) {               // value of the cell at position k of the per-cell table, or null
     var c = sd.cells; if (!c) return null;
     if (isTrend(kind)) {                               // "Show" (S.sure) leaves out the pixels on the other side of the rule
       var t = trendOf(sd, k); if (t === null) return null;
-      if ((S.sure === '2' && t.cls === 0) || (S.sure === '3' && t.strength !== 'strong') || (S.sure === 'unsure' && t.cls !== 0)) return null;      // strong is never a pixel the analysis left without a direction (a Landsat give-or-take beyond the 25.4 cm a byte holds is stored as 25.4)
+      if ((S.sure === '2' && t.cls === 0) || (S.sure === '3' && t.strength !== 'strong') || (S.sure === 'unsure' && t.cls !== 0)) return null;      // strong is never a pixel the analysis left without a direction (a Landsat uncertainty beyond the 25.4 cm a byte holds is stored as 25.4)
       return kind === 'trend' ? t.v : t.cls;
     }
     var start = !c.start || c.start[k] === -32768 ? null : c.start[k] / 100, weak = isWeakCell(sd, k) ? c.weak[k] / 100 : null;
@@ -555,7 +555,7 @@
             lag: b64ToBytes(ct.lag_min_uint8), lagOff: ct.lag_offset_min || 0,      // delays that can be negative are stored with an offset
             start: ct.start_cm_int16 ? int16s(ct.start_cm_int16) : null };
           if (extra && extra.start_cm_int16 && extra.cells === cells.elev.length) cells.start = int16s(extra.start_cm_int16);
-          if (r[5] && r[5].cells === cells.elev.length && r[5].class_int8) {      // the give-or-take: a byte for Landsat, two for Sentinel-2 (often beyond 25 cm per decade)
+          if (r[5] && r[5].cells === cells.elev.length && r[5].class_int8) {      // the uncertainty: a byte for Landsat, two for Sentinel-2 (often beyond 25 cm per decade)
             cells.trend = int16s(r[5].trend_mm_per_decade_int16); cells.trendSd = r[5].give_or_take_mm_per_decade_uint16 ? uint16s(r[5].give_or_take_mm_per_decade_uint16) : b64ToBytes(r[5].give_or_take_mm_per_decade_uint8); cells.trendCls = b64ToBytes(r[5].class_int8);
           }
           if (r[6] && r[6].cells === cells.elev.length && r[6].weak_cm_int16 && cells.start) cells.weak = int16s(r[6].weak_cm_int16);
@@ -1128,8 +1128,8 @@
         ': a weak detection (it passes only the looser rule: a rise of 0.15 MNDWI and R\u00b2 of 0.15, where the others pass 0.25 and 0.25)'
         : 'No flooding level was found for it over all its passes (the map layer leaves it clear)'));
     var TIc = trendIdx(cur ? cur.key : null), yrs = TIc && TIc.years ? TIc.years : '';
-    if (info.trend) box.appendChild(el('div', 'tp-small', info.trend.cls === 0 ? 'Change in flood level, ' + yrs + ': weak, no change shown (' + signed(info.trend.v, 1) + ' cm per decade, give or take ' + info.trend.sd.toFixed(1) + ')'
-      : 'Change in flood level, ' + yrs + ': ' + info.trend.strength + ', it ' + (info.trend.cls > 0 ? 'floods higher' : 'floods lower') + ', by about ' + Math.abs(info.trend.v).toFixed(1) + ' cm per decade (give or take ' + info.trend.sd.toFixed(1) + ')'));
+    if (info.trend) box.appendChild(el('div', 'tp-small', info.trend.cls === 0 ? 'Change in flood level, ' + yrs + ': weak, no change shown (' + signed(info.trend.v, 1) + ' \u00b1 ' + info.trend.sd.toFixed(1) + ' cm per decade)'
+      : 'Change in flood level, ' + yrs + ': ' + info.trend.strength + ', it ' + (info.trend.cls > 0 ? 'floods higher' : 'floods lower') + ', by ' + Math.abs(info.trend.v).toFixed(1) + ' \u00b1 ' + info.trend.sd.toFixed(1) + ' cm per decade'));
     if (view.periods.length) box.appendChild(el('div', 'tp-small', 'Start of flooding fitted on the passes of each period alone: ' + view.periods.map(function (f) {
       return periods()[f.period].label + ' ' + (f.ok ? f.level.toFixed(2) + ' m' : 'no start found');
     }).join('; ') + '. The coloured lines in the plot.'));
@@ -1273,7 +1273,7 @@
     $('color-sel').disabled = changeView(); $('color-sel').title = changeView() ? 'With the change layer on, the points are coloured by period' : '';
     var TI = trendIdx(cur ? cur.key : null), lv = TI && TI.levels ? TI.levels : {}, real = function (k) { return lv[k] ? Math.max(0, Math.round((100 - lv[k].of_marked_by_chance_pct) / 10)) : (k === '2' ? 7 : 8); };
     var chance = TI ? Math.round(TI.by_chance_rising_pct + TI.by_chance_falling_pct) : 6, gt = TI ? TI.give_or_take_median_cm : 3.5, yrsT = TI && TI.years ? TI.years : '', sname = SENSORS[cur ? cur.key : S.sensor].name, nper = periods().length === 2 ? 'two' : 'three';
-    var showNote = 'Show: "High confidence" keeps the strong and moderate pixels, those beyond twice their give-or-take (about ' + real('2') + ' in 10 of them are real); "Strong" those beyond three times (about ' + real('3') + ' in 10); "Weak" the rest. ' +
+    var showNote = 'Show: "High confidence" keeps the strong and moderate pixels, those beyond twice their uncertainty (about ' + real('2') + ' in 10 of them are real); "Strong" those beyond three times (about ' + real('3') + ' in 10); "Weak" the rest. ' +
       (gt > 8 ? sname + ' has only 11 years: most of what this layer shows for a single pixel is noise. ' : '') + 'Click a pixel to see its passes split into ' + nper + ' periods, each with its own line.';
     $('ov-note').textContent = S.overlay === 'level' ? (cur && !hasLevel ? 'The flooding level is not mapped for this satellite here.'
       : 'Colour: the water level at which the readings of a pixel start to change, from all its usable passes. A pixel stays clear when none was found: it does not flood as the satellite passes, floods on too few passes, or does not follow the tide.' +
@@ -1282,8 +1282,8 @@
         : 'Colour: how long the tide takes to reach this stretch of marsh, worked out from the pixels within about 1 km that flood often. Only pixels with a flooding level are coloured: where none was found, no delay can be detected either. The plot of a pixel uses the delay of its stretch of marsh unless you pick another.')
         : isTrend(S.overlay) ? (cur && !(cur.cells && cur.cells.trend) ? (!PERIODS_OF[cur.key] ? 'The change is worked out from Landsat (1984 to 2026) and Sentinel-2 (2015 to 2026). Switch to one of them to see it.' : 'The change is not worked out for ' + sname + ' in this marsh: too few of its pixels follow the tide.')
           : S.overlay === 'dir' ? 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + '. Orange-red: floods higher (it takes a higher tide to flood it: accretion does that, and so do plants growing taller or denser). Blue: floods lower. Grey: weak, no change shown. ' +
-            'Higher or lower means beyond twice the pixel\'s own give-or-take; about ' + chance + ' in 100 pixels would be marked by chance alone. It is worked out inside each satellite on its own, so a difference between satellites cannot make it. ' + showNote
-            : 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + ', in cm per decade (orange-red: floods higher; blue: floods lower). One pixel is uncertain by about ' + gt + ' cm per decade, so read patches, not single squares. ' + showNote)
+            'Higher or lower means beyond twice the pixel\'s own uncertainty; about ' + chance + ' in 100 pixels would be marked by chance alone. It is worked out inside each satellite on its own, so a difference between satellites cannot make it. ' + showNote
+            : 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + ', in cm per decade (orange-red: floods higher; blue: floods lower). The median uncertainty of a pixel is \u00b1' + gt + ' cm per decade, so read patches, not single squares. ' + showNote)
           : 'Colour the pixels by the water level at which they start to flood, by their tide delay, or by the change in that flooding level.';
     if (S.overlay !== 'none' && cur && cur.grid.gaps) $('ov-note').textContent += ' Plain grey: the data set holds no ' + SENSORS[cur.key].name + ' readings for the pixel. That is a gap in the stored imagery, not a result.';
     renderLegend();
@@ -1510,9 +1510,9 @@
     '<span class="tp-small">Show:</span> ',
     '<span class="tp-pick"> ',
     '<button type="button" class="small" data-v="all" title="Pixel rich: every pixel with a result">All</button> ',
-    '<button type="button" class="small" data-v="2" title="Strong and moderate: pixels whose change is beyond twice their own give-or-take">High confidence</button> ',
-    '<button type="button" class="small" data-v="3" title="Only pixels whose change is beyond three times their own give-or-take">Strong</button> ',
-    '<button type="button" class="small" data-v="unsure" title="Only pixels whose change is within twice their own give-or-take">Weak</button> ',
+    '<button type="button" class="small" data-v="2" title="Strong and moderate: pixels whose change is beyond twice their own uncertainty">High confidence</button> ',
+    '<button type="button" class="small" data-v="3" title="Only pixels whose change is beyond three times their own uncertainty">Strong</button> ',
+    '<button type="button" class="small" data-v="unsure" title="Only pixels whose change is within twice their own uncertainty">Weak</button> ',
     '</span> ',
     '</div> ',
     '<div class="tp-row" id="iv-wk-row" hidden> ',
@@ -1626,17 +1626,17 @@
     'to March passes). The change is fitted inside each satellite on its own (Landsat 5, 7, 8 and 9; Sentinel-2A and 2B) ',
     'and then combined, so that a difference between satellites cannot make it. "Floods higher" means it takes a higher ',
     'tide to flood the pixel than it used to: accretion does that, and so do plants that grew taller or denser; the two ',
-    'cannot be told apart here. Each pixel has a give-or-take, measured by shuffling the years of the passes: typically ',
-    '3.5 cm per decade for Landsat and 15 for Sentinel-2. A pixel is strong when its change is beyond three times its own ',
-    'give-or-take, moderate beyond twice, weak otherwise. The first view marks a pixel as flooding higher or lower only ',
+    'cannot be told apart here. Each pixel has an uncertainty, measured by shuffling the years of the passes: typically ',
+    '\u00b13.5 cm per decade for Landsat and \u00b115 for Sentinel-2. A pixel is strong when its change is beyond three times its own ',
+    'uncertainty, moderate beyond twice, weak otherwise. The first view marks a pixel as flooding higher or lower only ',
     'when it is strong or moderate; the second view shows the cm per decade themselves, to be read in patches. "Show" ',
     'picks the pixels: all of them, high confidence (strong and moderate), strong, or weak. For Landsat about 7 in 10 of ',
     'the high-confidence pixels are real and about 8 or 9 in 10 of the strong ones. For Sentinel-2, with only 11 years, it ',
     'is about 3 in 10: chance alone marks nearly as many, so its layer is mostly noise for now. With this layer on, the ',
     'plot of a clicked pixel splits its passes into periods (Landsat: 1984 to 1997, 1998 to 2011, 2012 to 2026; ',
     'Sentinel-2: 2015 to 2020, 2021 to 2026) and draws the start of flooding of each as a line of its own colour, so a ',
-    'shift can be seen. From Landsat, all marshes together, the marsh surface floods higher by about 2.6 cm per decade ',
-    '(give or take 0.6), in 60 of 67 marshes, while the sea rose 4.7. Open water and ground the tide never reaches read ',
+    'shift can be seen. From Landsat, all marshes together, the marsh surface floods higher by 2.6 \u00b1 0.6 cm per decade, ',
+    'in 60 of 67 marshes, while the sea rose 4.7. Open water and ground the tide never reaches read ',
     'the same through the years, so it is not a change in the satellites. The size differs by satellite (Landsat 5 +3.8, ',
     'Landsat 7 +2.3, Landsat 8 and 9 +0.3), so treat it as a first result.</p> ',
     '<p><b>Plain grey pixels.</b> Marsh pixels for which the data set holds no readings of the chosen ',

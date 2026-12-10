@@ -129,28 +129,44 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     pixel, which the plot of a pixel uses; it is the value of the often-flooded pixels within about 1 km, not a result
     of the pixel itself (only 16 % of the Sentinel-2 and 22 % of the Landsat pixels have a say in it). The radar has
     no flooding-level table, so its delay layer is not offered.
-  - Change since 1984 (2026-12-09, William: "Yes, trend layer", and "a layer that just says a increasing, no change,
-    decreasing"; then: "Floods higher" and "Floods lower"). A fourth choice under "Map layer", Landsat only, with two
-    views: floods higher / no clear change / floods lower (`ov=dir`) and cm per decade (`ov=trend`). `data/inundation-viewer/m/c<id>_trend_landsat.json` (229 marshes,
-    1.2 MB in all) holds per cell the drift of the flooding level (mm per decade) and its give-or-take;
-    `m/trend_landsat_index.json` lists the marshes that have a table and carries the rule and the numbers the texts
-    quote. Both are written by `python -u scripts/build_inundation_viewer_trend.py` from the per-pixel table of
-    `/home/williamcoast/Desktop/Projects/TidePixelExplorer/ma_marshes/change_pooled.py` (steps `fit`, `report`;
-    write-up `inundation_methods/RESULTS.md` section 25); the script fits nothing and stops unless every pixel is a
-    data cell of the tool's Landsat grid with the same whole-record flooding level in both. The drift is fitted
-    inside each Landsat satellite on its own and combined; a pixel's give-or-take is the spread over 24 runs with
-    the years of the passes shuffled; "rising" or "falling" means beyond twice that (about 6 in 100 pixels are
-    marked by chance alone). 94,265 pixels have a result: 15,608 rising, 4,249 falling. In the tool: `trendOf`,
-    `overlayValue`, `overlayData` (kinds `dir`, `trend`), `renderTrendLegend`; the pointer and the pixel information
-    give the cm per decade and the give-or-take. Not offered for Sentinel-2 or the radar. Rebuild after a rerun of
-    `change_pooled.py` or of the statewide tables.
-    "How sure" (`su=2|3|unsure`, William: "filters for our map so we can filter certain and uncertain pixels")
-    leaves out pixels by the size of their drift against their own give-or-take: Sure = beyond twice (about 7 in 10
-    of the marked pixels are real, from the shuffled runs), Very sure = beyond three times (about 8 or 9 in 10), Not
-    sure = the rest (`overlayValue`, `SURE_WORD`; the index carries the numbers in `levels`). Change lines (William:
-    "if we click on a pixel it will show the lines of change for mndwi vs tide"): while a change layer is on, the
-    plot of a Landsat pixel colours its passes by period (1984-1997, 1998-2011, 2012-2026) and draws the start of
-    the change fitted on each period alone as a line of that colour (`PERIODS`, `changeView`, `view.periods`).
+  - Change (2026-12-09, William: "Yes, trend layer", and "a layer that just says a increasing, no change,
+    decreasing"; then: "Floods higher" and "Floods lower"; then: "Just make the map layer name "Change""). A fourth
+    choice under "Map layer", for Landsat (1984 to 2026) and Sentinel-2 (2015 to 2026), with two views: floods
+    higher / weak / floods lower (`ov=dir`) and cm per decade (`ov=trend`).
+    `data/inundation-viewer/m/c<id>_trend_landsat.json` (229 marshes) and `m/c<id>_trend_sentinel2.json` (205 marshes)
+    hold per cell the change in flood level (mm per decade) and its uncertainty (the fields keep their first name,
+    `give_or_take_...`: a byte for Landsat, a uint16 for Sentinel-2); `m/trend_landsat_index.json` and
+    `m/trend_sentinel2_index.json` list the marshes that have a table and carry the rule and the numbers the texts
+    quote. They are written by `python -u scripts/build_inundation_viewer_trend.py` (Landsat) and the same with
+    `sentinel2`, from the per-pixel tables of
+    `/home/williamcoast/Desktop/Projects/TidePixelExplorer/ma_marshes/change_pooled.py` (steps `fit`, `report` and
+    `s2 all`; write-up `inundation_methods/RESULTS.md` sections 25, 28 and 30); the script fits nothing and stops
+    unless every pixel is a data cell of the tool's grid with the same whole-record flooding level in both. The
+    change is fitted inside each satellite on its own (Landsat 5, 7, 8 and 9; Sentinel-2A and 2B) and combined; a
+    pixel's uncertainty is the spread over 24 runs with the years of the passes shuffled; "floods higher" or "floods
+    lower" means a change beyond twice that uncertainty. Landsat: 94,265 pixels have a result, 15,608 higher and
+    4,249 lower, about 6 in 100 expected by chance. Sentinel-2: 224,843 pixels, 11,060 higher and 6,921 lower, about
+    6 in 100 expected by chance, so most of its layer is noise for now; 882 pixels whose change or uncertainty is
+    beyond 10 m per decade are excluded. In the tool: `trendOf`, `overlayValue`, `overlayData` (kinds `dir`,
+    `trend`), `renderTrendLegend`; the pointer and the pixel information give the change as value ± uncertainty,
+    in cm per decade. Not offered for the radar. Rebuild after a rerun of `change_pooled.py` or of the statewide
+    tables.
+    "Show" (`su=2|3|unsure`, William: "filters for our map so we can filter certain and uncertain pixels"; the only
+    words for it are Strong / Moderate / Weak) leaves out pixels by the size of their change against their own
+    uncertainty: High confidence = strong and moderate, beyond twice (about 7 in 10 of the marked Landsat pixels are
+    real, from the shuffled runs; about 3 in 10 for Sentinel-2), Strong = beyond three times (about 8 or 9 in 10 for
+    Landsat), Weak = the rest (`overlayValue`, `SURE_WORD`; the index carries the numbers in `levels`). Change lines
+    (William: "if we click on a pixel it will show the lines of change for mndwi vs tide"): while a change layer is
+    on, the plot of a pixel colours its passes by period (Landsat 1984-1997, 1998-2011, 2012-2026; Sentinel-2
+    2015-2020, 2021-2026) and draws the start of the change fitted on each period alone as a line of that colour
+    (`PERIODS_OF`, `changeView`, `view.periods`).
+  - Weak class of flooding levels (2026-12-09, William: "Yes, weak class"), Landsat only. Pixels without a level
+    under the rule of the state-wide run (a rise of 0.25 MNDWI, R2 of 0.25) and with one under a looser rule (0.15,
+    0.15) are coloured in the flooding-level layer too: 16,040 pixels in 242 marshes, about 14 % more, a little less
+    exact (51 % within 15 cm of the lidar ground, the run's levels 58 %). `m/c<id>_weak_landsat.json` and
+    `m/weak_landsat_index.json` are written by `python -u scripts/build_inundation_viewer_weak.py` from
+    `TidePixelExplorer/ma_marshes/ma_weak.py` (`RESULTS.md` section 29); the cell tables are untouched. In the tool:
+    `isWeakCell`, "Show: All / Strong and moderate / Weak" (`wk=no|only`).
   - Pixels without readings (2026-12-08). Where the cube holds no reading at all for marsh cells of a complex, its
     grid table carries a second bitmap on the same lattice window: `nodata_mask` (with `nodata_cells`, and
     `nodata_in_grid` = how many of them are cells of `mask`). A cell is in it when it touches the outline and is not
