@@ -191,17 +191,18 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     marshes gave the same series in the page and in the Python build (2026-12-07).
   - Blank pixels, missing period lines and noise patches (2026-12-10; William pointed at Sentinel-2 pixels in the
     Great Marsh and at Barnstable: a period without a line although its points rise, a patch of flat blue, a pixel
-    without a change colour: "why isnt the pixel color/change mapped there?"). Four changes, stamp 20261210e:
+    without a change colour: "why isnt the pixel color/change mapped there?"). Three changes (stamps 20261210e, f):
     (1) the pixel information says why a period has no line ("no line: best break 1.56 m, only 1 pass above it, 6
     needed"; `fitOne` keeps `nab`, `need`); (2) a period whose break the rule turns down, but which has 3 or more
     passes above it and meets the looser rule of the weak class (rise 0.15 MNDWI, R2 0.15), gets a dashed line called
-    tentative (`tentative`; never a level of the map); (3) in the cm per decade view with "Show: All", weak pixels
-    (change within twice its own uncertainty) are drawn pale (`WEAK_ALPHA`), with a legend row: a patch that comes
-    from a few passes shared by all its pixels no longer reads as a finding; (4) Sentinel-2's change needs 20 clear
+    tentative (`tentative`; never a level of the map); (3) Sentinel-2's change needs 20 clear
     October to March passes of a satellite, not 30 (`S2_MIN_PASSES` in `ma_marshes/change_pooled.py`): 30 sat at the
     median of what a Barnstable pixel has, so 56 % of that marsh's pixels with a flood level had no estimate.
     Sentinel-2 tables rebuilt: 250 marshes (204), 239,579 pixels (224,791); the 15,069 added pixels are thin (median
-    uncertainty ±32 cm per decade) and nearly all weak. `RESULTS.md` sections 34 and 35.
+    uncertainty ±32 cm per decade) and nearly all weak. `RESULTS.md` sections 34 and 35. For three hours on
+    2026-12-10 (stamp 20261210e) the cm per decade view also drew the weak pixels pale; William had it taken out the
+    same afternoon ("it looks like even more pixels are missing now ... dont do the pale/weak thing"): every pixel
+    with a value is drawn at full strength, and "Show" is the way to leave the weak ones out.
   - Index readings outside -1 to 1 (2026-12-10, William: "filter out any indice values that's absolute value is
     greater than 1 - these are errors"; asked whether to take them out or to read them as -1 / +1: "Read as ±1"). A
     normalised difference leaves -1 to 1 only when one of its two bands reads negative: 0.18 % of the Landsat MNDWI

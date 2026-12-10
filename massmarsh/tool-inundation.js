@@ -295,7 +295,6 @@
   function trendIdx(key) { return TRENDS[key || (cur ? cur.key : S.sensor)] || null; }
   var WEAK = null;           // m/weak_landsat_index.json: the marshes that have flooding levels of the weak class (a level under a looser rule; Landsat only)
   var DIR_RGB = { '1': [213, 94, 0], '0': [205, 205, 205], '-1': [0, 114, 178] }, DIR_ALPHA = { '1': 255, '0': 120, '-1': 255 };
-  var WEAK_ALPHA = 95;          // cm per decade view, "Show: All": a weak pixel (change within twice its own uncertainty) is drawn pale, so that a patch of noise does not read as a finding (2026-12-10)
   var DIR_WORD = { '1': 'floods higher', '0': 'weak', '-1': 'floods lower' };      // William's words, 2026-12-09: strong, moderate, weak and nothing else
   function isTrend(kind) { return kind === 'trend' || kind === 'dir'; }
   var SURE_WORD = { all: 'all pixels with a result', '2': 'high confidence: strong and moderate only (beyond twice their uncertainty)', '3': 'strong only (beyond three times their uncertainty)', unsure: 'weak only (within twice their uncertainty)' };
@@ -352,13 +351,12 @@
       var ctx = cv.getContext('2d'), img = ctx.createImageData(g.ncol, g.nrow), d = img.data, stops = RAMPS[kind] || RAMPS.trend, last = stops.length - 1; k = 0;
       for (j = 0; j < g.nrow; j++) for (i = 0; i < g.ncol; i++) {
         if (!inMask(g, i, j)) continue;
-        var kk = k++; v = overlayValue(sd, kind, kk); if (v === null || noData(g, i, j)) continue;
+        v = overlayValue(sd, kind, k++); if (v === null || noData(g, i, j)) continue;
         var q = 4 * (j * g.ncol + i);
         if (kind === 'dir') { d[q] = DIR_RGB[v][0]; d[q + 1] = DIR_RGB[v][1]; d[q + 2] = DIR_RGB[v][2]; d[q + 3] = DIR_ALPHA[v]; continue; }
         var t = Math.max(0, Math.min(1, (v - out.lo) / (out.hi - out.lo))) * last, a = Math.min(last - 1, Math.floor(t)), f = t - a;
         d[q] = stops[a][0] + (stops[a + 1][0] - stops[a][0]) * f; d[q + 1] = stops[a][1] + (stops[a + 1][1] - stops[a][1]) * f;
         d[q + 2] = stops[a][2] + (stops[a + 1][2] - stops[a][2]) * f; d[q + 3] = 255;
-        if (kind === 'trend' && S.sure === 'all') { var tw = trendOf(sd, kk); if (tw && tw.cls === 0) d[q + 3] = WEAK_ALPHA; }
       }
       ctx.putImageData(img, 0, 0); out.canvas = cv;
     }
@@ -427,9 +425,6 @@
       var bar = el('div', 'tp-legend-bar'); bar.style.background = 'linear-gradient(to right, ' + RAMPS.trend.map(function (c) { return 'rgb(' + c.join(',') + ')'; }).join(', ') + ')'; box.appendChild(bar);
       var ticks = el('div', 'tp-legend-ticks'); ticks.appendChild(el('span', '', '-' + ov.hi + ' or less')); ticks.appendChild(el('span', '', '0')); ticks.appendChild(el('span', '', '+' + ov.hi + ' or more')); box.appendChild(ticks);
       var ends = el('div', 'tp-legend-ticks'); ends.appendChild(el('span', '', 'Floods lower')); ends.appendChild(el('span', '', 'Floods higher')); box.appendChild(ends);
-      if (S.sure === 'all') { var prow = el('div', 'tp-legend-key'), psw = el('span', 'sw'), pa = (0.85 * WEAK_ALPHA / 255).toFixed(2), r0 = RAMPS.trend[0], r1 = RAMPS.trend[RAMPS.trend.length - 1];
-        psw.style.background = 'linear-gradient(to right, rgba(' + r0.join(',') + ',' + pa + '), rgba(' + r1.join(',') + ',' + pa + '))'; prow.appendChild(psw);
-        prow.appendChild(el('span', '', 'Pale: weak (within twice its uncertainty)')); box.appendChild(prow); }
     }
     note(S.sure === 'all' ? num(ov.count) + ' of ' + (ov.gaps ? 'the ' : '') + num(ov.cells) + ' pixels' + (ov.gaps ? ' with readings' : '') + ' have a result; the others stay clear'
       : num(ov.count) + ' pixels shown: ' + SURE_WORD[S.sure]);
@@ -1301,7 +1296,7 @@
         : isTrend(S.overlay) ? (cur && !(cur.cells && cur.cells.trend) ? (!PERIODS_OF[cur.key] ? 'The change is worked out from Landsat (1984 to 2026) and Sentinel-2 (2015 to 2026). Switch to one of them to see it.' : 'The change is not worked out for ' + sname + ' in this marsh: too few of its pixels follow the tide.')
           : S.overlay === 'dir' ? 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + '. Orange-red: floods higher (it takes a higher tide to flood it: accretion does that, and so do plants growing taller or denser). Blue: floods lower. Grey: weak, no change shown. ' +
             'Higher or lower means beyond twice the pixel\'s own uncertainty; about ' + chance + ' in 100 pixels would be marked by chance alone. It is worked out inside each satellite on its own, so a difference between satellites cannot make it. ' + showNote
-            : 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + ', in cm per decade (orange-red: floods higher; blue: floods lower). The median uncertainty of a pixel is \u00b1' + gt + ' cm per decade, so read patches, not single squares. Pale squares are weak: their change lies within twice their own uncertainty. ' + showNote)
+            : 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + ', in cm per decade (orange-red: floods higher; blue: floods lower). The median uncertainty of a pixel is \u00b1' + gt + ' cm per decade, so read patches, not single squares. ' + showNote)
           : 'Colour the pixels by the water level at which they start to flood, by their tide delay, or by the change in that flooding level.';
     if (S.overlay !== 'none' && cur && cur.grid.gaps) $('ov-note').textContent += ' Plain grey: the data set holds no ' + SENSORS[cur.key].name + ' readings for the pixel. That is a gap in the stored imagery, not a result.';
     renderLegend();
@@ -1646,7 +1641,7 @@
     'tide to flood the pixel than it used to: accretion does that, and so do plants that grew taller or denser; the two ',
     'cannot be told apart here. Each pixel has an uncertainty, measured by shuffling the years of the passes: typically ',
     '\u00b13.5 cm per decade for Landsat and \u00b115 for Sentinel-2. A pixel is strong when its change is beyond three times its own ',
-    'uncertainty, moderate beyond twice, weak otherwise. The layer opens on the cm per decade themselves, with the weak pixels drawn pale, to be read in ',
+    'uncertainty, moderate beyond twice, weak otherwise. The layer opens on the cm per decade themselves, to be read in ',
     'patches; the other view marks a pixel as flooding higher or lower only when it is strong or moderate. "Show" ',
     'picks the pixels: all of them, high confidence (strong and moderate), strong, or weak. For Landsat about 7 in 10 of ',
     'the high-confidence pixels are real and about 8 or 9 in 10 of the strong ones. For Sentinel-2, with only 11 years, it ',
