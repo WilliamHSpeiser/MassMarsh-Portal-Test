@@ -251,6 +251,12 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     after; flood level against lidar +16.5 cm before, +0.3 after. Sentinel-2's change layer there went from 744
     pixels to 74: the 744 rested on levels that were off in time (median uncertainty ±66 cm per decade), and with
     the right station few pixels have 4 passes above the middle of their curve.
+    Last that day, complexes 107 and 108 on the Cape's shore of Buzzards Bay went from the canal railroad bridge
+    station to Monument Beach (RESULTS.md section 43). This one is a weak case, kept on William's word: the delay
+    reads +5 and +20 min in place of -50 and -35 (mostly because NOAA puts Monument Beach 62 min ahead of the canal
+    station), but no flood levels were gained (Sentinel-2 709 before, 679 after; Landsat 388 before, 387 after) and
+    Sentinel-2's change layer there has 654 pixels, 684 before. Of 26 moves tried that day 11 were put back; 15
+    complexes are in `ma_common.STATION_OF`.
   - Sentinel-2 gap fill (2026-12-08). The 20 m cube had been built from imagery downloaded around pool clusters only.
     The missing ground was downloaded and added to `pixel_cube_s2/` on marsh01 by another session (its notes:
     `ma_marshes/s2_gapfill/` in the work folder): every pixel that held readings keeps its passes and values (checked
