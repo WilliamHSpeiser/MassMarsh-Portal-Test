@@ -271,3 +271,14 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     the two satellites share (within 5 cm for 98.5 % and 99.8 %). None of the 2,808 cells added in the Great
     Marsh (one patch at its western end, 42.753 N 70.917 W) has a flooding level, and neither do the Landsat cells
     on that ground.
+- PlanetScope (2026-12-14, a map layer only): a fourth satellite choice that shows the water level at which the NDWI of each
+  3 m PlanetScope pixel starts to rise, for the marshes that have scenes (the Great Marsh and Barnstable Harbor, 26 and 24
+  scenes). `data/inundation-viewer/m/planetscope_index.json` and `m/c<id>_planetscope_level.png` (8-bit, one image pixel per
+  3 m pixel: 0 not a marsh pixel, 255 no level, else `level0_m + (value - 1) * step_m`; the page checks three sums after
+  decoding it) are written by `scripts/build_inundation_viewer_planetscope.py` from the analysis in
+  `TidePixelExplorer/planet_ndwi/` (`RESULTS.md` section 44 of `inundation_methods/`). The pixels sit on a longitude /
+  latitude lattice (`latticeLL`, `latticeXY` in the tool). There is no pixel-series cube, so a click reads the level of the
+  pixel and draws no plot. No scene has water over the marsh platform, so only low ground has a level (4 % and 10 % of the
+  pixels); the note under the layer says so. A derived map: no imagery and no values of single scenes are in the repo.
+  To update after new scenes: `planet_ndwi.py` (stack, lidar, table, figure, fit, report), then the build script, then
+  `python scripts/build_experimental.py VERSION --experimental-only`.

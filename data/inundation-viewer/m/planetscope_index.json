@@ -1,0 +1,69 @@
+{
+ "generated": "2026-12-14T18:06:21",
+ "pixel_m": 3,
+ "index": "NDWI",
+ "level0_m": -1.399999976158142,
+ "step_m": 0.02,
+ "none": 255,
+ "outside": 0,
+ "source": "TidePixelExplorer/planet_ndwi (RESULTS.md section 44)",
+ "attribution": "Includes copyrighted material of Planet Labs PBC. All rights reserved. Derived map by the MassMarsh project.",
+ "marshes": {
+  "3": {
+   "id": 3,
+   "name": "Great Marsh",
+   "image": "c3_planetscope_level.png",
+   "ncol": 4184,
+   "nrow": 3941,
+   "west": -70.92845977,
+   "north": 42.798741803,
+   "dlon": 3.6e-05,
+   "dlat": 2.7e-05,
+   "pixels": 4749263,
+   "with_level": 183065,
+   "scenes": 26,
+   "scenes_march": 6,
+   "scenes_june_september": 20,
+   "first": "20200721",
+   "last": "20260912",
+   "highest_water_m": 1.29,
+   "level_min_m": -1.16,
+   "level_max_m": 1.16,
+   "level_median_m": 0.88,
+   "check": {
+    "sum": 1182238483,
+    "none": 4566198,
+    "levels": 183065
+   },
+   "bytes": 226190
+  },
+  "48": {
+   "id": 48,
+   "name": "Barnstable Harbor",
+   "image": "c48_planetscope_level.png",
+   "ncol": 3543,
+   "nrow": 1339,
+   "west": -70.397379072,
+   "north": 41.735338167,
+   "dlon": 3.6e-05,
+   "dlat": 2.7e-05,
+   "pixels": 1738237,
+   "with_level": 178182,
+   "scenes": 24,
+   "scenes_march": 4,
+   "scenes_june_september": 20,
+   "first": "20200820",
+   "last": "20260914",
+   "highest_water_m": 1.28,
+   "level_min_m": -1.28,
+   "level_max_m": 1.1,
+   "level_median_m": -0.2,
+   "check": {
+    "sum": 409483447,
+    "none": 1560055,
+    "levels": 178182
+   },
+   "bytes": 144391
+  }
+ }
+}
