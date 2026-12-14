@@ -244,6 +244,13 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     level tables of the four new stations). When a marsh changes station, `scripts/build_inundation_viewer_marshes.py`
     has to run before `change_pooled.py report` and `change_pooled.py s2 all`: both read the station's mean high water
     from `m/marshes.json`.
+    The same day the south shore of the Cape between Falmouth and Waquoit Bay followed (RESULTS.md section 41):
+    complexes 87, 88, 89, 91 and 92 now take Falmouth Heights as 90 does. They had run on Woods Hole, which stands at
+    the passage to Buzzards Bay with its high water 167 min before Falmouth Heights'. Waquoit Bay (87): delay 175 min
+    before (the end of the range), 30 after; Sentinel-2 flood levels 1,442 before, 1,616 after; Landsat 33 before, 245
+    after; flood level against lidar +16.5 cm before, +0.3 after. Sentinel-2's change layer there went from 744
+    pixels to 74: the 744 rested on levels that were off in time (median uncertainty ±66 cm per decade), and with
+    the right station few pixels have 4 passes above the middle of their curve.
   - Sentinel-2 gap fill (2026-12-08). The 20 m cube had been built from imagery downloaded around pool clusters only.
     The missing ground was downloaded and added to `pixel_cube_s2/` on marsh01 by another session (its notes:
     `ma_marshes/s2_gapfill/` in the work folder): every pixel that held readings keeps its passes and values (checked
