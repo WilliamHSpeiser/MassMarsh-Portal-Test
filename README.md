@@ -229,6 +229,21 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     --delay-rasters` (the Great Marsh tables; before the next step, which checks that both grids agree);
     (8) `python -u scripts/build_inundation_viewer_marshes.py`; (9) the page with
     `python scripts/build_experimental.py <version> --experimental-only`; commit `data/inundation-viewer/`.
+  - Tide stations of eight marshes (2026-12-14; write-up: `inundation_methods/RESULTS.md` sections 38 to 40 of the work
+    folder). The delay of every marsh was set against NOAA's own tide tables (`ma_marshes/delay_noaa_test.py`): it
+    follows them, and it showed marshes on a wrong or mismatched tide station. Eight complexes now take another
+    station (`ma_common.STATION_OF`): 139 Hix Bridge on the Westport River, 90 Falmouth Heights, 112 and 111 Gray
+    Gables, 109 Monument Beach, 113 the canal railroad bridge (the last three had been put on Woods Hole, 20 to 26 km
+    away, by a wrong line in the rule of the stretches of coast), 72 and 70 Stage Harbor (they had been put on
+    Chatham's ocean-side station). NOAA predicts Hix Bridge, Falmouth Heights and Monument Beach at high and low water
+    only, and Gray Gables' hourly curve was not fetched: `ma_marshes/ma_tide_curves.py` builds their hourly curves from
+    the curve of NOAA's reference station through NOAA's high and low waters, and their mean high water is that of
+    the built curve (`station_mhw` in `scripts/build_inundation_viewer_marshes.py`). Eleven more moves were tried and
+    put back: they ran to the end of the range of delays, lost flood levels or moved away from lidar (Bass River among
+    them). Every other marsh is unchanged pixel for pixel; of the marsh tables 50 changed in content and 8 are new (the
+    level tables of the four new stations). When a marsh changes station, `scripts/build_inundation_viewer_marshes.py`
+    has to run before `change_pooled.py report` and `change_pooled.py s2 all`: both read the station's mean high water
+    from `m/marshes.json`.
   - Sentinel-2 gap fill (2026-12-08). The 20 m cube had been built from imagery downloaded around pool clusters only.
     The missing ground was downloaded and added to `pixel_cube_s2/` on marsh01 by another session (its notes:
     `ma_marshes/s2_gapfill/` in the work folder): every pixel that held readings keeps its passes and values (checked

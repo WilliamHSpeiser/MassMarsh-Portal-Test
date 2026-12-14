@@ -29,6 +29,10 @@ Water level of a complex: the hourly tide prediction of the nearest NOAA station
 size, on the mean sea level of a NAVD88-tied station of the same water, plus the measured departure from prediction at
 Boston or at Woods Hole (ma_common.Levels). Mean high water = that mean sea level + (MHW - MSL) of NOAA's datums of the
 station. Absolute levels carry an offset of their own in each marsh (RESULTS.md 17); differences in time do not.
+Since 2026-12-14 eight complexes take another station (ma_common.STATION_OF; RESULTS.md 38 to 40): NOAA's own station
+beside them or the station of the stretch they really lie on. Four of those stations have no hourly curve on disk
+(NOAA predicts three of them at high and low water only); ma_marshes/ma_tide_curves.py builds one, and their mean high
+water is that of the built curve (station_mhw).
 
 Nothing is fetched: the cube blocks, scene tables and tide predictions are the ones cached by the statewide run.
 Env Chapter3:  python -u scripts/build_inundation_viewer_marshes.py [--only id,id]
@@ -88,15 +92,25 @@ def dump(name, obj, indent=None):
     return os.path.getsize(p)
 
 
+def built(st):
+    """True for a station whose hourly curve was built by ma_marshes/ma_tide_curves.py (NOAA predicts it at high and low water only, or its curve was not fetched)."""
+    return bool(glob.glob(f'{MA}/noaa_tides_built/{st}_*.csv'))
+
+
 def station_mhw(st):
-    """mean high water of a station's level series: its mean sea level (NAVD88 tie) + NOAA's MHW - MSL."""
+    """mean high water of a station's level series: its mean sea level (NAVD88 tie) + NOAA's MHW - MSL. A built station has no datums on disk:
+    the mean of the high waters of its own curve above the curve's mean stands in (the same quantity, from the prediction)."""
     p = f'{MA}/noaa_datums/{st}.json'
-    if not os.path.exists(p):
+    d = {x['name']: x['value'] for x in (json.load(open(p)).get('datums') or [])} if os.path.exists(p) else {}
+    if 'MHW' in d and 'MSL' in d:
+        return round(MC.STATIONS[st]['msl'] + float(d['MHW']) - float(d['MSL']), 3)
+    if not built(st):
         return None
-    d = {x['name']: x['value'] for x in (json.load(open(p)).get('datums') or [])}
-    if 'MHW' not in d or 'MSL' not in d:
-        return None
-    return round(MC.STATIONS[st]['msl'] + float(d['MHW']) - float(d['MSL']), 3)
+    import ma_tide_curves as TC
+    from scipy.interpolate import CubicSpline
+    t, h = MC.Levels._hourly(MC.TIDE_DIRS, st, 'Prediction'); ok = np.isfinite(h); t, h = t[ok], h[ok]
+    T, H, K = TC.extremes(CubicSpline(t, h), t[0] + 86400, t[-1] - 86400)
+    return round(MC.STATIONS[st]['msl'] + float(H[K > 0].mean() - h.mean()), 3)
 
 
 def no_readings(geom, d, in_cube):
@@ -216,11 +230,14 @@ def main():
         mhw = station_mhw(st); msl = MC.STATIONS[st]['msl']
         stations[st] = dict(name=MC.STATIONS[st]['name'], region=region, msl=msl, mhw=mhw, tie=MC.STATIONS[st]['tie'], gauge=GAUGE[gauge])
         rows = [[int(k[0]), (int(k[1]) if sensor == 'landsat' else k[1]), int(round(P[k] - (B.EPOCH_UNIX + k[0] * 86400))), mm(int(pred[i, z])), mm(int(obs[i, z])),
-                 int(first.get(k, -1)), usable.get(k)] for i, k in enumerate(keys)]
+                 int(first.get(k, -1)), (usable.get(k, 0) if usable else None)] for i, k in enumerate(keys)]
+        # usable: where the stretch has a pass check, a pass it does not list counts as not usable, as in ma_run.usable_passes. Until 2026-12-14 every pass of a station's
+        # complexes was in the table of the station's stretch; since then 72 and 70 (Stage Harbor) take the verdicts of Nantucket Sound, which lacks one of their Sentinel-2 passes
         nu = sum(1 for r in rows if r[6] == 1); nc = sum(1 for r in rows if r[6] is not None)
         out = dict(sensor=B.SENSORS[sensor]['label'], station=st, generated=stamp, day_epoch='1984-01-01', datum='NAVD88', units='m', mhw=mhw, msl=msl,
                    tide_station=f'NOAA {st} {MC.STATIONS[st]["name"]} (predictions)', residual_station=f'{GAUGE[gauge]} (observed minus predicted)',
-                   level_note='hourly tide prediction of the station at full size, on mean sea level %.3f m NAVD88 (%s), plus the departure measured at the gauge' % (msl, 'the station\'s own NOAA tie' if MC.STATIONS[st]['tie'] == 'own' else 'tie of ' + MC.STATIONS[st]['tie']),
+                   level_note=('hourly tide prediction of the station at full size, on mean sea level %.3f m NAVD88 (%s), plus the departure measured at the gauge' % (msl, 'the station\'s own NOAA tie' if MC.STATIONS[st]['tie'] == 'own' else 'tie of ' + MC.STATIONS[st]['tie']))
+                   + ('. NOAA gives this station\'s high and low waters; the hourly curve between them was built from the curve of a reference station (ma_marshes/ma_tide_curves.py)' if built(st) else ''),
                    lags_min=LAGS, lag_note='pred_i16 / obs_i16: base64 of little-endian int16, level in mm NAVD88 of every pass (same order as scenes) at each delay in lags_min (minutes BEFORE the pass; negative: AFTER it); -32768 = none',
                    pred_i16=b64(pred), obs_i16=b64(obs), columns=['day', 'plat', 'sec_of_day_utc', 'h_pred', 'h_obs', extra_col[sensor], 'usable'], scenes=rows)
         if nc:
