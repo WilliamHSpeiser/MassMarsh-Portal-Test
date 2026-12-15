@@ -58,6 +58,9 @@
      from TidePixelExplorer/planet_ndwi; RESULTS.md section 44). Its pixels are on a longitude / latitude lattice (latticeLL, latticeXY)
      and it has no pixel-series cube, so a click reads the level of the pixel and draws no plot. From 24 to 26 scenes, none with water
      over the marsh platform: only low ground has a level, and the note under the layer says so.
+   - Transparency (2026-12-15; William: "please add a transparency slider for all the layers in inundation viewer"): one slider under
+     the layer buttons sets how see-through the map layer in view is, whichever layer and satellite (S.fade, per cent; tp= in the
+     address). 15 % is what the layers had until then.
    - State (marsh, satellite, index, pixel, filters, map layer, map view) lives in the URL hash so a view can be shared;
      the address also names the tool (?tool=inundation_viewer), which makes the portal open it at page load.
    - In the portal: registered with MM.registerTool (group experimental, no area-selection step). It runs on the
@@ -81,6 +84,7 @@
   var LOW_WATER = 0.0;          // m NAVD88 (about 0.1 m above mean sea level): passes below it give a pixel's usual dry value.
                                 // The same tide as the 0.5 m used until 2026-12-07, when the level series was still squeezed (see the About text).
   var DEFAULT_LAG = 30;         // minutes, used where a pixel has no estimate of its own
+  var LAYER_FADE = 15;          // per cent: how see-through a map layer is until the slider is moved (the 0.85 opacity the layers always had)
   var DEFAULT_VIEW = { lat: 42.7405, lon: -70.8405, zoom: 15 };
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // Okabe-Ito colours. Both sets pass the colour-blind separation check for scatter plots (any two can be neighbours);
@@ -150,7 +154,7 @@
   // ---------- state ----------
   var S = { sensor: 'landsat', index: 'MNDWI', level: 'obs', colorBy: 'season', months: MONTHS.map(function () { return true; }), yMode: 'fit',
     lag: 'auto', deseason: false, avg3: true, bad: false, fits: {}, cut: null, cell: null, point: null, info: null, series: null, req: 0,
-    marsh: GREAT, overlay: 'none', sure: 'all', weak: 'all' };
+    marsh: GREAT, overlay: 'none', sure: 'all', weak: 'all', fade: LAYER_FADE };
   var INDEX = null;          // data/inundation-viewer/index.json: which sensors have data, datums, build stamp
   var MARSH = null;          // data/inundation-viewer/m/marshes.json: every marsh complex with tables, and its tide station
   var marshOf = {}, outlineOf = {};       // by complex id: its entry in the list, the geometry of its outline
@@ -422,8 +426,9 @@
     var a = cornerXY(cur.nodes, i0, j0, scale, pb), b = cornerXY(cur.nodes, i1 + 1, j0, scale, pb), c2 = cornerXY(cur.nodes, i0, j1 + 1, scale, pb);
     ctx.setTransform(dpr * (b[0] - a[0]) / w, dpr * (b[1] - a[1]) / w, dpr * (c2[0] - a[0]) / h, dpr * (c2[1] - a[1]) / h, dpr * a[0], dpr * a[1]);
     ctx.imageSmoothingEnabled = false;
-    if (ov.canvas) { ctx.globalAlpha = 0.85; ctx.drawImage(ov.canvas, i0, j0, w, h, 0, 0, w, h); }
-    if (gaps) { ctx.globalAlpha = wash.alpha; ctx.drawImage(gaps, i0, j0, w, h, 0, 0, w, h); }
+    var op = 1 - S.fade / 100;                       // the transparency slider; the grey of the pixels without readings fades with the layer
+    if (ov.canvas) { ctx.globalAlpha = op; ctx.drawImage(ov.canvas, i0, j0, w, h, 0, 0, w, h); }
+    if (gaps) { ctx.globalAlpha = Math.min(1, wash.alpha * op / (1 - LAYER_FADE / 100)); ctx.drawImage(gaps, i0, j0, w, h, 0, 0, w, h); }
     ctx.globalAlpha = 1;
   }
   function renderTrendLegend(box, kind, ov) {
@@ -1329,6 +1334,7 @@
       if (kind === 'trend') ovb[o].title = ovb[o].disabled ? (!PERIODS_OF[cur.key] ? 'Worked out from Landsat and Sentinel-2: switch to one of them' : 'Not worked out for ' + SENSORS[cur.key].name + ' in this marsh') : '';
     }
     $('tr-row').hidden = !isTrend(S.overlay); $('tr-dir').classList.toggle('on', S.overlay === 'dir'); $('tr-cm').classList.toggle('on', S.overlay === 'trend');
+    $('fade-row').hidden = S.overlay === 'none'; $('fade').value = String(S.fade); $('fade-val').textContent = S.fade + ' %';
     $('su-row').hidden = !isTrend(S.overlay); var sub = $('su-row').querySelectorAll('button'); for (var u = 0; u < sub.length; u++) sub[u].classList.toggle('on', sub[u].dataset.v === S.sure);
     var hasWeak = hasCells && !!cur.cells.weak, wkb = $('wk-row').querySelectorAll('button'); $('wk-row').hidden = !(S.overlay === 'level' && hasWeak); for (var w = 0; w < wkb.length; w++) wkb[w].classList.toggle('on', wkb[w].dataset.v === S.weak);
     $('color-sel').disabled = changeView(); $('color-sel').title = changeView() ? 'With the change layer on, the points are coloured by period' : '';
@@ -1390,6 +1396,9 @@
     for (var u = 0; u < sub.length; u++) (function (b) { b.addEventListener('click', function () { if (S.sure === b.dataset.v) return; S.sure = b.dataset.v; renderToggles(); scheduleGrid(); writeHash(); }); })(sub[u]);
     var wkb = $('wk-row').querySelectorAll('button');
     for (var w = 0; w < wkb.length; w++) (function (b) { b.addEventListener('click', function () { if (S.weak === b.dataset.v) return; S.weak = b.dataset.v; renderToggles(); scheduleGrid(); writeHash(); }); })(wkb[w]);
+    $('fade').addEventListener('input', function () {      // the layer is one image: it is drawn again at once, while the slider moves
+      var v = parseInt(this.value, 10); S.fade = isFinite(v) ? Math.max(0, Math.min(100, v)) : LAYER_FADE; $('fade-val').textContent = S.fade + ' %'; drawOverlay(); writeHash();
+    });
     $('table-box').addEventListener('toggle', renderTable);
     $('copy-link').addEventListener('click', function () {
       var b = this; writeHash(true);
@@ -1503,6 +1512,7 @@
     if (/^(level|delay|dir|trend)$/.test(p.get('ov') || '')) out.overlay = p.get('ov');
     if (/^(2|3|unsure)$/.test(p.get('su') || '')) out.sure = p.get('su');
     if (/^(no|only)$/.test(p.get('wk') || '')) out.weak = p.get('wk');
+    if (/^\d{1,3}$/.test(p.get('tp') || '')) out.fade = Math.min(100, parseInt(p.get('tp'), 10));
     return out;
   }
   // the page address with this tool named in it, so a copied link opens the tool; and the address without it
@@ -1519,6 +1529,7 @@
       if (S.overlay !== 'none') p.set('ov', S.overlay);
       if (isTrend(S.overlay) && S.sure !== 'all') p.set('su', S.sure);
       if (S.overlay === 'level' && S.weak !== 'all') p.set('wk', S.weak);
+      if (S.overlay !== 'none' && S.fade !== LAYER_FADE) p.set('tp', String(S.fade));
       if (S.point) p.set('p', S.point.lat.toFixed(6) + ',' + S.point.lon.toFixed(6));
       if (S.level !== 'obs') p.set('lv', S.level);
       if (S.lag !== 'auto') p.set('lag', String(S.lag));
@@ -1546,7 +1557,7 @@
   // ---------- the tool in the portal ----------
   var listsP = null, outlinesP = null, lastView = null, furniture = [];
   var FRESH = JSON.stringify({ sensor: S.sensor, index: S.index, level: S.level, colorBy: S.colorBy, months: S.months, yMode: S.yMode, lag: S.lag,
-    deseason: S.deseason, avg3: S.avg3, bad: S.bad, fits: S.fits, cut: S.cut, marsh: S.marsh, overlay: S.overlay, sure: S.sure, weak: S.weak });       // the settings a link starts from
+    deseason: S.deseason, avg3: S.avg3, bad: S.bad, fits: S.fits, cut: S.cut, marsh: S.marsh, overlay: S.overlay, sure: S.sure, weak: S.weak, fade: S.fade });       // the settings a link starts from
   var PANEL = [
     '<p class="tp-p">Salt marshes of Massachusetts. Every square on the map is one satellite pixel. ',
     'Click a square to see how wet that pixel looked on each clear pass, plotted against the ',
@@ -1592,6 +1603,11 @@
     '<button type="button" class="small" data-v="no" title="Without the weak class: the pixels that pass the rule of the state-wide run (a rise of 0.25 MNDWI and R\u00b2 of 0.25)">Strong and moderate</button> ',
     '<button type="button" class="small" data-v="only" title="Only the weak class: a level under the looser rule (a rise of 0.15 MNDWI and R\u00b2 of 0.15)">Weak</button> ',
     '</span> ',
+    '</div> ',
+    '<div class="tp-row tp-fade-row" id="iv-fade-row" hidden> ',
+    '<label class="tp-lab" for="iv-fade">Transparency:</label> ',
+    '<input type="range" id="iv-fade" min="0" max="100" step="5" value="15" title="How see-through the map layer is: 0 % hides the picture under it, 100 % hides the layer"> ',
+    '<span class="tp-small" id="iv-fade-val">15 %</span> ',
     '</div> ',
     '<div class="tp-note" id="iv-ov-note"></div> ',
     '<div class="tp-thin navy"></div> ',
@@ -1831,7 +1847,7 @@
     if (linked) {                                    // a link says everything: start from the plain settings, then what it names
       var fresh = JSON.parse(FRESH); Object.keys(fresh).forEach(function (k) { S[k] = fresh[k]; });
       S.cell = null; S.point = null; S.info = null;
-      ['sensor', 'index', 'level', 'colorBy', 'months', 'yMode', 'lag', 'deseason', 'avg3', 'bad', 'fits', 'cut', 'overlay', 'sure', 'weak'].forEach(function (k) { if (h[k] !== undefined) S[k] = h[k]; });
+      ['sensor', 'index', 'level', 'colorBy', 'months', 'yMode', 'lag', 'deseason', 'avg3', 'bad', 'fits', 'cut', 'overlay', 'sure', 'weak', 'fade'].forEach(function (k) { if (h[k] !== undefined) S[k] = h[k]; });
     }
     if (!sel) {
       var v = h.lat !== undefined ? { lat: h.lat, lon: h.lon, zoom: h.zoom || DEFAULT_VIEW.zoom } : !linked && lastView ? lastView : DEFAULT_VIEW;

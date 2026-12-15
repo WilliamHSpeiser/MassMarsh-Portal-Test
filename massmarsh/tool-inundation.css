@@ -127,4 +127,9 @@
 .tp-pick { display: inline-flex; gap: 4px; }
 .tp-panel .tp-pick button.on, .tp-panel .tp-pick button.on:hover { background: #881c1c; color: #fff; }
 #iv-tr-row { margin: 6px 0 2px 0; }
+/* transparency of the map layer in view: one slider under the layer buttons */
+.tp-fade-row { flex-wrap: nowrap; margin: 6px 0 2px 0; }
+.tp-fade-row .tp-lab { flex: 0 0 86px; }
+.tp-fade-row input[type=range] { flex: 1 1 auto; min-width: 60px; margin: 0; accent-color: #881c1c; cursor: pointer; }
+.tp-fade-row .tp-small { flex: 0 0 36px; margin: 0; text-align: right; color: #222; }
 #iv-tr-row .tp-small { margin: 0; }
