@@ -271,14 +271,33 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     the two satellites share (within 5 cm for 98.5 % and 99.8 %). None of the 2,808 cells added in the Great
     Marsh (one patch at its western end, 42.753 N 70.917 W) has a flooding level, and neither do the Landsat cells
     on that ground.
-- PlanetScope (2026-12-14, a map layer only): a fourth satellite choice that shows the water level at which the NDWI of each
-  3 m PlanetScope pixel starts to rise, for the marshes that have scenes (the Great Marsh and Barnstable Harbor, 26 and 24
-  scenes). `data/inundation-viewer/m/planetscope_index.json` and `m/c<id>_planetscope_level.png` (8-bit, one image pixel per
-  3 m pixel: 0 not a marsh pixel, 255 no level, else `level0_m + (value - 1) * step_m`; the page checks three sums after
-  decoding it) are written by `scripts/build_inundation_viewer_planetscope.py` from the analysis in
+- PlanetScope (2026-12-14 a map layer; plots since 2026-12-15): a fourth satellite choice, for the marshes that have scenes
+  (the Great Marsh and Barnstable Harbor, 26 and 24 scenes in the fit). Map layer: the water level at which the NDWI of each
+  3 m PlanetScope pixel starts to rise. `data/inundation-viewer/m/planetscope_index.json` and `m/c<id>_planetscope_level.png`
+  (8-bit, one image pixel per 3 m pixel: 0 not a marsh pixel, 255 no level, else `level0_m + (value - 1) * step_m`; the page
+  checks three sums after decoding it) are written by `scripts/build_inundation_viewer_planetscope.py` from the analysis in
   `TidePixelExplorer/planet_ndwi/` (`RESULTS.md` section 44 of `inundation_methods/`). The pixels sit on a longitude /
-  latitude lattice (`latticeLL`, `latticeXY` in the tool). There is no pixel-series cube, so a click reads the level of the
-  pixel and draws no plot. No scene has water over the marsh platform, so only low ground has a level (4 % and 10 % of the
-  pixels); the note under the layer says so. A derived map: no imagery and no values of single scenes are in the repo.
-  To update after new scenes: `planet_ndwi.py` (stack, lidar, table, figure, fit, report), then the build script, then
-  `python scripts/build_experimental.py VERSION --experimental-only`.
+  latitude lattice (`latticeLL`, `latticeXY` in the tool). No scene has water over the marsh platform, so only low ground has
+  a level (4 % and 10 % of the pixels); the note under the layer says so.
+  - Plots: the same script writes a pixel-series cube to a work folder (`pixel_cube_planet/`: NDWI x 10000 of every scene for
+    every 3 m marsh pixel, blocks of 32 x 32 pixels in the block format of the other cubes, 8,092 blocks, 0.47 GB; a block
+    header also gives each pixel's tide delay and lidar height) and per marsh a pass table in the repo
+    (`m/c<id>_planetscope_passes.json`: the scenes, the scene check, the water levels at 49 delays as float32). The cube is the
+    per-date NDWI the Planet Viewer products already serve from marsh01, arranged by pixel. It goes on marsh01 as
+    `massmarsh_rs/pixel_cube_planet/` (William's copy or approval). The page must not be pushed with a cube named in the index
+    before the cube is on the server: a click would answer "Could not load this pixel (HTTP 404)".
+  - The plot is NDWI against water level with the fit of the map layer drawn in (`planetFit`): one flooding level and one rise
+    for both seasons, a dry value for each (growing June to September, dormant October to April); the points are coloured by
+    those seasons. With the settings the page opens on it repeats the calculation of the map layer. Tested 2026-12-15 on 3,653
+    random pixels of the two marshes and on the 311 pixels where double and single precision disagree: the plot gives the level
+    of the map on all of them, and no level where the map has none. (The map was computed in single precision, where two
+    candidate levels that fit equally well can change places; such ties go the way of the map, see the comment in `planetFit`.)
+    The four general flooding-point fits and "take the season out" are not offered for PlanetScope. Without `cube` in the index
+    the satellite is a map layer only.
+  - No imagery is in the repo or in the cube. Values of single scenes are in the cube only (the same derived NDWI as the
+    Planet Viewer products).
+  - To update after new scenes: `planet_ndwi.py` (stack, lidar, table, figure, fit, report), then the build script (it writes
+    the cube anew), copy the cube to marsh01, then `python scripts/build_experimental.py VERSION --experimental-only`.
+- Transparency of the map layers (2026-12-15): one slider under the layer buttons, for every layer and satellite (`S.fade`,
+  per cent; `tp=` in the address; 15 % is what the layers had until then). The grey of the pixels without readings fades
+  with the layer.

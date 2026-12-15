@@ -52,12 +52,17 @@
      coloured in the flooding-level layer too; "Show" (wk=no, only) leaves them out or shows them alone.
      m/c<id>_weak_landsat.json and m/weak_landsat_index.json (scripts/build_inundation_viewer_weak.py, from
      TidePixelExplorer/ma_marshes/ma_weak.py; RESULTS.md section 29). The cell tables are untouched.
-   - PlanetScope (2026-12-14; William: "push the maps ... under a new satellite choice (planetscope)"): a fourth satellite with a map
-     layer only, the water level at which the NDWI of each 3 m pixel starts to rise, for the marshes that have scenes (the Great Marsh
-     and Barnstable Harbor). m/planetscope_index.json and m/c<id>_planetscope_level.png (scripts/build_inundation_viewer_planetscope.py,
-     from TidePixelExplorer/planet_ndwi; RESULTS.md section 44). Its pixels are on a longitude / latitude lattice (latticeLL, latticeXY)
-     and it has no pixel-series cube, so a click reads the level of the pixel and draws no plot. From 24 to 26 scenes, none with water
-     over the marsh platform: only low ground has a level, and the note under the layer says so.
+   - PlanetScope (2026-12-14; William: "push the maps ... under a new satellite choice (planetscope)"): a fourth satellite, for the
+     marshes that have scenes (the Great Marsh and Barnstable Harbor). Its map layer is the water level at which the NDWI of each 3 m
+     pixel starts to rise: m/planetscope_index.json and m/c<id>_planetscope_level.png (scripts/build_inundation_viewer_planetscope.py,
+     from TidePixelExplorer/planet_ndwi; RESULTS.md section 44). Its pixels are on a longitude / latitude lattice (latticeLL, latticeXY).
+     From 24 to 26 scenes, none with water over the marsh platform: only low ground has a level, and the note under the layer says so.
+     Plots since 2026-12-15 (William: "Yes, add charts"): a pixel-series cube of its own on the MassMarsh servers (pixel_cube_planet/,
+     blocks of 32 x 32 pixels in the block format of the other cubes; a block also gives each pixel's tide delay and lidar height) and
+     a pass table per marsh (m/c<id>_planetscope_passes.json, the water levels as the float32 numbers of the analysis). The plot is
+     NDWI against water level with the fit of the map layer drawn in (planetFit): one flooding level and one rise for both seasons, a
+     dry value for each (growing June to September, dormant October to April); the points are coloured by those two seasons. When the
+     index names no cube the satellite is a map layer only, as it was at first.
    - Transparency (2026-12-15; William: "please add a transparency slider for all the layers in inundation viewer"): one slider under
      the layer buttons sets how see-through the map layer in view is, whichever layer and satellite (S.fade, per cent; tp= in the
      address). 15 % is what the layers had until then.
@@ -136,9 +141,10 @@
       csv: [['vh', 'vh_db'], ['vv', 'vv_db'], ['vh3', 'vh_3x3_mean_db'], ['vv3', 'vv_3x3_mean_db']],
       groups: [{ plat: '62', label: 'Evening, orbit 62', color: OI.blue, shape: 'circle' }, { plat: '135', label: 'Evening, orbit 135', color: OI.vermillion, shape: 'triangle' },
         { plat: '40', label: 'Morning, orbit 40', color: OI.green, shape: 'rect' }] },
-    // PlanetScope (2026-12-14): a map layer only, from few scenes. Its 3 m pixels sit on a longitude / latitude lattice of their own and it
-    // has no pixel-series cube: a click reads the level of the pixel and no plot is drawn (mapOnly).
-    planetscope: { name: 'PlanetScope', title: 'PlanetScope', pixel: '3 m', mapOnly: true, indexes: ['NDWI'], platName: function (p) { return 'PlanetScope ' + p; }, groups: [] }
+    // PlanetScope (2026-12-14, plots since 2026-12-15): few scenes so far. Its 3 m pixels sit on a longitude / latitude lattice of their own and it has
+    // a loader of its own (planet: loadPlanet). Its only map layer is the flooding level; its plot is NDWI with the fit of that layer (planetFit).
+    planetscope: { name: 'PlanetScope', title: 'PlanetScope', pixel: '3 m', planet: true, indexes: ['NDWI'], platName: function (p) { return 'PlanetScope ' + p; }, groups: [],
+      csvExtra: ['planet_item_id', 'item'] }
   };
   // the four ways of marking the flooding point; all drawn in dark neutral ink so they never compete with the point colours
   var FITS = {
@@ -238,6 +244,10 @@
   function cellCentre(g, i, j) { return latticeLL(g, i + 0.5, j + 0.5); }   // [lon, lat] of the footprint centre
   // where the cell's history is stored: tile, pixel row / column inside the tile, block file (lattice position, not the footprint)
   function cellAddress(g, i, j) {
+    if (g.ll) {                                      // PlanetScope: one tile per marsh, rows and columns of the site grid (row0, col0: where the marsh's image starts on it)
+      var R = j + g.row0, C = i + g.col0;
+      return { tile: g.tile, row: R, col: C, block: g.tile + '/' + Math.floor(R / g.block) + '_' + Math.floor(C / g.block) };
+    }
     var E = g.e0 + (i + 0.5) * g.res, N = g.n1 - (j + 0.5) * g.res, xi = Math.floor(E / g.tile_m), yi = Math.floor(N / g.tile_m);
     var col = Math.floor((E - xi * g.tile_m) / g.res), row = Math.floor(((yi + 1) * g.tile_m - N) / g.res), tile = 'z19_x' + xi + '_y' + yi;
     return { tile: tile, row: row, col: col, block: tile + '/' + Math.floor(row / g.block) + '_' + Math.floor(col / g.block) };
@@ -361,7 +371,7 @@
       vals.sort(function (a, b) { return a - b; });
       var p2 = vals[Math.floor(0.02 * (vals.length - 1))], p98 = vals[Math.ceil(0.98 * (vals.length - 1))], p25 = vals[Math.floor(0.25 * (vals.length - 1))];
       // level: the top 0.6 m below the 98th percentile, where the marsh surface lies; flats and creek edges, which flood far lower, all take the lightest colour
-      if (kind === 'level') { out.hi = Math.ceil(p98 * 10 - 1e-9) / 10; out.lo = SENSORS[sd.key].mapOnly ? Math.floor(p25 * 10 + 1e-9) / 10 : Math.max(Math.floor(p2 * 10 + 1e-9) / 10, Math.round((out.hi - 0.6) * 10) / 10);   /* PlanetScope has levels on low ground only: the colours span its upper three quarters, the lowest quarter takes the lightest */ if (out.hi - out.lo < 0.2) out.lo = Math.round((out.hi - 0.2) * 10) / 10; }
+      if (kind === 'level') { out.hi = Math.ceil(p98 * 10 - 1e-9) / 10; out.lo = SENSORS[sd.key].planet ? Math.floor(p25 * 10 + 1e-9) / 10 : Math.max(Math.floor(p2 * 10 + 1e-9) / 10, Math.round((out.hi - 0.6) * 10) / 10);   /* PlanetScope has levels on low ground only: the colours span its upper three quarters, the lowest quarter takes the lightest */ if (out.hi - out.lo < 0.2) out.lo = Math.round((out.hi - 0.2) * 10) / 10; }
       else if (kind === 'delay') { out.lo = Math.min(0, Math.floor(p2 / 30) * 30); out.hi = Math.max(out.lo + 30, Math.ceil(p98 / 30) * 30); }      // whole half hours, so the middle of the bar is a round number
       else if (kind === 'trend') { var TI = trendIdx(sd.key); out.hi = TI && TI.range_cm ? TI.range_cm : 8; out.lo = -out.hi; }      // the same colours in every marsh, zero in the middle
       else { out.lo = -1; out.hi = 1; out.classes = { '1': 0, '0': 0, '-1': 0 }; vals.forEach(function (x) { out.classes[x]++; }); }
@@ -549,13 +559,20 @@
   // shares the water-level table of its tide station.
   // PlanetScope: the flooding level of every 3 m pixel as an 8-bit image (scripts/build_inundation_viewer_planetscope.py): 0 not a marsh
   // pixel, 255 marsh pixel without a level, else level0_m + (value - 1) * step_m. The image must decode to exactly the stored values
-  // (three sums of the index say so), or nothing is drawn. There is no cube and no pass table.
+  // (three sums of the index say so), or nothing is drawn. Since 2026-12-15 the index may name a pixel-series cube: the marsh then has a pass
+  // table too (m/c<id>_planetscope_passes.json: its scenes, and the water level of each at 49 delays as float32), and a click draws the plot.
+  function f32s(text) { var b = b64ToBytes(text), dv = new DataView(b.buffer), out = new Float32Array(b.length / 4); for (var i = 0; i < out.length; i++) out[i] = dv.getFloat32(4 * i, true); return out; }
   function loadPlanet(id) {
     var ck = id + '|planetscope', M = PLANET && PLANET.marshes ? PLANET.marshes[id] : null;
     if (!M) return Promise.reject(new Error('no PlanetScope layer for this marsh'));
-    if (!sensorData[ck]) sensorData[ck] = fetch(MDATA + M.image + '?v=' + encodeURIComponent(PLANET.generated)).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + M.image); return r.blob(); })
-      .then(function (blob) { return createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); })
-      .then(function (bmp) {
+    if (!sensorData[ck]) {
+      var stamp = '?v=' + encodeURIComponent(PLANET.generated);
+      // the pass table of the marsh (its scenes, the scene check, the water levels). null when the index names no cube or the table cannot be read: the map layer alone
+      var passes = PLANET.cube && M.passes ? getJSON(MDATA + M.passes + stamp).catch(function () { return null; }) : Promise.resolve(null);
+      var image = fetch(MDATA + M.image + stamp).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + M.image); return r.blob(); })
+        .then(function (blob) { return createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); });
+      sensorData[ck] = Promise.all([image, passes]).then(function (both) {
+        var bmp = both[0], lv = both[1];
         if (bmp.width !== M.ncol || bmp.height !== M.nrow) throw new Error('the PlanetScope image has another size than its index says');
         var cv = document.createElement('canvas'); cv.width = M.ncol; cv.height = M.nrow; var ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.drawImage(bmp, 0, 0);
         var d = ctx.getImageData(0, 0, M.ncol, M.nrow).data, n = M.ncol * M.nrow, bits = new Uint8Array(Math.ceil(n / 8)), start = new Int16Array(M.pixels), k = 0, sum = 0, none = 0, lev = 0;
@@ -568,12 +585,26 @@
         }
         if (k !== M.pixels || sum !== M.check.sum || none !== M.check.none || lev !== M.check.levels) throw new Error('the PlanetScope image did not decode to its stored values');
         var g = { ll: true, west: M.west, north: M.north, dlon: M.dlon, dlat: M.dlat, ncol: M.ncol, nrow: M.nrow, res: PLANET.pixel_m, dx: 0, dy: 0, bits: bits, nobits: null, gaps: 0, gapsIn: 0, generated: PLANET.generated };
-        return { key: 'planetscope', marsh: id, grid: g, levels: {}, meta: { planet: M }, nodes: buildNodes(g), cells: { start: start }, stacks: null, ov: {}, mhw: null, msl: null };
+        var levels = {}, meta = { planet: M };
+        if (lv && lv.scenes && lv.lags_min && lv.obs_f32 && lv.pred_f32) {      // with a pass table the satellite has plots: every scene with its water levels, and where the blocks are
+          var nl = lv.lags_min.length, rowsOf = function (a) {      // one row of delays per scene, in mm like the other tables. A float32 times 1000 is exact, so the plot reads back the float32 itself.
+            var rows = [];
+            for (var sc = 0; sc < a.length / nl; sc++) { var row = new Array(nl); for (var w = 0; w < nl; w++) { var x = a[sc * nl + w]; row[w] = isNaN(x) ? null : x * 1000; } rows.push(row); }
+            return rows;
+          };
+          lv.pred_mm = rowsOf(f32s(lv.pred_f32)); lv.obs_mm = rowsOf(f32s(lv.obs_f32)); delete lv.pred_f32; delete lv.obs_f32;
+          lv.scenes.forEach(function (row, k2) { var o = { k: k2 }; lv.columns.forEach(function (c, i) { o[c] = row[i]; }); levels[o.day + '|' + o.plat] = o; });
+          lv.planet = M; meta = lv;
+          g.cube = PLANET.cube; g.block = PLANET.block; g.tile = M.tile; g.row0 = M.row0; g.col0 = M.col0; g.tiles = {}; g.tiles[M.tile] = { fingerprint: M.fingerprint };
+        }
+        return { key: 'planetscope', marsh: id, grid: g, levels: levels, meta: meta, nodes: buildNodes(g), cells: { start: start }, stacks: null, ov: {},
+          mhw: meta.mhw === undefined || meta.mhw === null ? null : meta.mhw, msl: meta.msl === undefined || meta.msl === null ? null : meta.msl };
       }).catch(function (e) { delete sensorData[ck]; throw e; });
+    }
     return sensorData[ck];
   }
   function loadSensor(key) {
-    if (SENSORS[key].mapOnly) return loadPlanet(S.marsh);
+    if (SENSORS[key].planet) return loadPlanet(S.marsh);
     var id = S.marsh, ck = id + '|' + key, own = id === GREAT, M = marshOf[id];
     if (!sensorData[ck]) {
       var v = '?v=' + encodeURIComponent(INDEX.generated), vm = '?v=' + encodeURIComponent(MARSH.generated), none = Promise.resolve(null);
@@ -719,7 +750,7 @@
       var ms = EPOCH_MS + hdr.days[k] * DAY_MS;
       pts.push({ day: hdr.days[k], ms: ms, month: new Date(ms).getUTCMonth(), plat: hdr.plat[k], sod: L.sec_of_day_utc, hPred: L.h_pred, hObs: L.h_obs,
         lp: m.pred_mm ? m.pred_mm[L.k] : [L.h_pred === null ? null : L.h_pred * 1000], lo: m.obs_mm ? m.obs_mm[L.k] : [L.h_obs === null ? null : L.h_obs * 1000],
-        path: L.path, orbit: L.orbit, v: vals,
+        path: L.path, orbit: L.orbit, item: L.item, v: vals,
         // pass check of the data tables: 0 when ground that never floods read wrong on this pass (snow, ice, haze). The radar has no check.
         ok: L.usable === undefined || L.usable === null || L.usable === 1, ref: L.ref_dep_milli === undefined ? null : L.ref_dep_milli });
     }
@@ -812,7 +843,7 @@
   }
   function selectCell(i, j) {
     var sd = cur, g = sd.grid, req = ++S.req, c = cellCentre(g, i, j), ad = cellAddress(g, i, j);
-    if (SENSORS[sd.key].mapOnly) {                   // no pixel-series cube: the click reads the map layer
+    if (!g.cube) {                                   // no pixel-series cube (PlanetScope before its cube is named in the index): the click reads the map layer
       S.cell = { i: i, j: j }; S.point = { lat: c[1], lon: c[0] }; S.info = cellInfo(sd, i, j); S.series = null; view = null;
       drawSelection(); writeHash(); $('result').hidden = true; $('prompt').hidden = false;
       status(SENSORS[sd.key].pixel + ' ' + SENSORS[sd.key].name + ' pixel at ' + S.point.lat.toFixed(5) + ', ' + S.point.lon.toFixed(5) + ': ' + (S.info.start === null
@@ -830,6 +861,11 @@
         : pixelSeries(sd, hdr, ad.row, ad.col);
       $('result').style.opacity = '';
       if (!se || !se.pts.length) { S.series = null; view = null; $('result').hidden = true; status(noData(g, i, j) ? gapText(sd) : 'This square has no ' + passWord().replace(/es$/, '') + ' in the record. Try a neighbour.'); return; }
+      if (g.ll) {                                    // PlanetScope: the tide delay the fit used for this pixel and its lidar ground height come with its block
+        var pi = hdr.lookup[ad.row * 4096 + ad.col];
+        if (pi !== undefined && hdr.lag_min) S.info.lag = hdr.lag_min[pi];
+        if (pi !== undefined && hdr.elev_cm && hdr.elev_cm[pi] !== null) S.info.elev = hdr.elev_cm[pi] / 100;
+      }
       se.address = ad; S.series = se; status(''); $('result').hidden = false; renderAll();
     }).catch(function (e) {
       if (req !== S.req) return;
@@ -848,6 +884,15 @@
   function lagText(lag) { return lag > 0 ? lag + ' min before the pass' : lag < 0 ? (-lag) + ' min after the pass' : 'at the pass'; }
   function passWord() { return SENSORS[S.sensor].passWord || 'clear passes'; }
   function isRadar() { return !!SENSORS[S.sensor].radar; }
+  function isPlanet() { return !!SENSORS[S.sensor].planet; }
+  // PlanetScope without a pixel-series cube: a map layer only (known from the tables of the marsh once they are loaded, from the index before)
+  function noPlot() { if (!isPlanet()) return false; return cur && cur.key === S.sensor && cur.marsh === S.marsh ? !cur.grid.cube : !(PLANET && PLANET.cube); }
+  // "take the usual seasonal value out" is not offered for TMII, and not for PlanetScope: its fit gives each season a dry value of its own
+  function noSeason(idx) { return !!idx.noSeason || isPlanet(); }
+  // PlanetScope: the two seasons of its fit (the seasons of the MassMarsh Satellite Update app: growing June to September, dormant October to April; May is in neither)
+  var PLANET_SEASONS = [{ key: 'dormant', label: 'Dormant season (Oct-Apr)', fit: 'Fit, dormant season', color: OI.blue, shape: 'circle' },
+    { key: 'growing', label: 'Growing season (Jun-Sep)', fit: 'Fit, growing season', color: OI.vermillion, shape: 'rect' }];
+  function planetSeason(month) { var F = PLANET && PLANET.fit; return !F ? null : F.growing_months.indexOf(month + 1) >= 0 ? 'growing' : F.dormant_months.indexOf(month + 1) >= 0 ? 'dormant' : null; }
   // low water for the whole 2.5 hours before the pass: every stored delay below the low-water line
   function lowBefore(p) {
     var Lg = cur.meta.lags_min || [0], before = function (a) { return a.filter(function (v, i) { return !(Lg[i] < 0); }); };      // delays after the pass do not count
@@ -866,7 +911,7 @@
   function levelOf(p) { return levelAt(p, lagMinutes(), S.level); }
   function cutOff() {
     var idx = INDEXES[S.index]; if (S.cut !== null) return S.cut;
-    var adjusted = view ? view.adjusted : (S.deseason && !idx.noSeason);       // the adjusted cut-off only when the values really were adjusted
+    var adjusted = view ? view.adjusted : (S.deseason && !noSeason(idx));       // the adjusted cut-off only when the values really were adjusted
     return adjusted ? idx.cutAdj : idx.cut;
   }
   // solve a small linear system (Gauss with pivoting); null when it is singular
@@ -901,7 +946,7 @@
         if (kept.length < all.length) note = (all.length - kept.length) + ' passes of an orbit with too few low-water passes are left out.';
         all = kept; adjusted = true;
       } else note = 'Too few low-water passes to work out this pixel\'s dry value; raw values are shown.';
-    } else if (S.deseason && !idx.noSeason) {
+    } else if (S.deseason && !noSeason(idx)) {
       // usual dry value through the year: an annual plus a half-yearly wave through this pixel's low-water passes
       var low = all.filter(function (q) { return q.x < LOW_WATER && q.p.ok; });
       if (low.length >= 20) {
@@ -917,18 +962,21 @@
     var inMonths = all.filter(function (q) { return S.months[q.p.month]; });
     var pts = inMonths.filter(function (q) { return q.p.ok; }), left = inMonths.filter(function (q) { return !q.p.ok; });
     view = { pts: pts, left: left, total: S.series.pts.length, adjusted: adjusted, note: note, fits: [] };
-    Object.keys(FITS).forEach(function (m) { if (S.fits[m]) view.fits.push(fitOne(m, pts, idx)); });
+    // PlanetScope: the fit of its map layer, always drawn. The four general ways need 27 passes, more than it has, so they are not offered for it.
+    if (isPlanet()) view.planet = planetFit(pts, S.level === 'obs' && S.lag === 'auto' && S.months.indexOf(false) < 0 && S.info ? S.info.start : undefined);      // the map's level (or null) with the settings of the map
+    else Object.keys(FITS).forEach(function (m) { if (S.fits[m]) view.fits.push(fitOne(m, pts, idx)); });
     // change lines: the start of the change fitted on the passes of each period alone (only while a change layer is on)
     view.periods = changeView() ? periods().map(function (P, k) { var f = fitOne('hinge', pts.filter(function (q) { return periodOf(q.p) === k; }), idx); f.period = k; return f; }) : [];
     return view;
   }
   function groups() {                                // colour follows the group, never the order of what happens to be present
-    var gs, sen = SENSORS[S.sensor];
-    if (changeView()) gs = periods().map(function (P, k) { return { label: P.label, color: P.color, shape: P.shape, test: function (p) { return periodOf(p) === k; } }; });
+    var gs, sen = SENSORS[S.sensor], other = 'Other';
+    if (sen.planet) { gs = PLANET_SEASONS.map(function (s) { return { label: s.label, color: s.color, shape: s.shape, test: function (p) { return planetSeason(p.month) === s.key; } }; }); other = 'May (in neither season)'; }
+    else if (changeView()) gs = periods().map(function (P, k) { return { label: P.label, color: P.color, shape: P.shape, test: function (p) { return periodOf(p) === k; } }; });
     else if (S.colorBy === 'sat') gs = sen.groups.map(function (g) { return { label: g.label, color: g.color, shape: g.shape, test: function (p) { return (sen.groupOf ? sen.groupOf(p) : String(p.plat)) === g.plat; } }; });
     else gs = SEASONS.map(function (s, k) { return { label: s.label, color: s.color, shape: s.shape, test: function (p) { return seasonOf(p.month) === k; } }; });
     var known = gs.slice();
-    gs.push({ label: 'Other', color: OI.grey, shape: 'star', test: function (p) { return !known.some(function (g) { return g.test(p); }); } });
+    gs.push({ label: other, color: OI.grey, shape: 'star', test: function (p) { return !known.some(function (g) { return g.test(p); }); } });
     return gs;
   }
   function platLabel(p) { return SENSORS[S.sensor].platName(p.plat) + (isRadar() ? ', orbit ' + p.orbit : ''); }
@@ -1022,6 +1070,62 @@
     return out;
   }
 
+  // PlanetScope: the fit of the map layer, for the points shown (TidePixelExplorer/planet_ndwi/planet_ndwi.py, fit). NDWI = dry value of the season
+  // + rise x (water level - flooding level, where positive): one flooding level and one rise for both seasons, a dry value for each (William, 2026-12-14:
+  // each season should turn up at the same tidal level, with its baseline shifted). The level is searched over the candidate levels of the analysis
+  // (PLANET.fit.grid_m, the float32 numbers themselves); at each candidate the two dry values and the rise are least squares. A candidate counts with a
+  // rise above zero, 3 passes above it and 3 at or below it, and 2 passes in each season. The best one is kept as the flooding level when it explains half
+  // or more of the scatter the season means leave, lifts NDWI by 0.15 or more at the highest water of the usable passes, and is neither the first nor the
+  // last candidate that counts. With the settings the page opens on (measured level, the pixel's own delay, all months) this is the calculation of the map layer.
+  function planetTop() {                             // highest water among the scenes the fit may use (usable, in one of the two seasons, in the months shown), as the plot reads the level
+    var m = cur.meta, top = -Infinity, lag = lagMinutes();
+    Object.keys(cur.levels).forEach(function (key) {
+      var L = cur.levels[key], month = new Date(EPOCH_MS + L.day * DAY_MS).getUTCMonth();
+      if (L.usable !== 1 || !planetSeason(month) || !S.months[month]) return;
+      var x = levelAt({ lp: m.pred_mm[L.k], lo: m.obs_mm[L.k] }, lag, S.level);
+      if (x !== null && x > top) top = x;
+    });
+    return top;
+  }
+  function planetFit(pts, mapLevel) {
+    var F = PLANET.fit, G = F.grid_m, out = { ok: false, level: null, rise1: null, dry: [null, null], r2: null, rise: null, nab: null, n: 0, why: '', detail: '', curves: [] };
+    var xs = [], ys = [], ss = [], cnt = [0, 0], Sy = [0, 0], Syy = 0, k;
+    pts.forEach(function (q) { var se = planetSeason(q.p.month); if (!se) return; var w = se === 'dormant' ? 0 : 1; xs.push(q.x); ys.push(q.y); ss.push(w); cnt[w]++; Sy[w] += q.y; Syy += q.y * q.y; });
+    var n = xs.length, nd = cnt[0], ng = cnt[1]; out.n = n;
+    if (nd < F.min_per_season || ng < F.min_per_season) { out.why = 'fewer than ' + F.min_per_season + ' usable passes of the ' + (nd < F.min_per_season ? 'dormant' : 'growing') + ' season'; return out; }
+    var sse0 = Syy - Sy[0] * Sy[0] / nd - Sy[1] * Sy[1] / ng, best = null, first = -1, last = -1;
+    function cand(c) {                               // the candidate level G[c]: its rise and sums, or null when it does not count
+      var Sr = [0, 0], Srr = 0, Syr = 0, nab = 0;
+      for (var i = 0; i < n; i++) { var r = xs[i] - G[c]; if (r > 0) { nab++; Sr[ss[i]] += r; Srr += r * r; Syr += ys[i] * r; } }
+      var den = Srr - Sr[0] * Sr[0] / nd - Sr[1] * Sr[1] / ng, num = Syr - Sy[0] * Sr[0] / nd - Sy[1] * Sr[1] / ng;
+      if (!(den > 1e-6)) return null;
+      var sl = num / den; if (!(sl > 0) || nab < F.min_above || n - nab < F.min_below) return null;
+      return { k: c, sse: sse0 - sl * num, sl: sl, Sr: Sr, nab: nab };
+    }
+    for (k = 0; k < G.length; k++) { var c = cand(k); if (!c) continue; if (first < 0) first = k; last = k; if (!best || c.sse < best.sse) best = c; }
+    if (!best) { out.why = 'no break with a rise above it and ' + F.min_above + ' passes on each side'; return out; }
+    // The map layer was worked out in single precision, where two candidate levels that fit equally well can change places: on about 1 pixel in 1,200 that has
+    // a level, nearly always neighbours 2 cm apart (measured 2026-12-15 on every pixel: their sums of squares differ by under 2e-6). With the settings of the
+    // map (mapLevel is then the level of the map, or null where the map has none; undefined with other settings) a tie to within 1e-5 goes the way of the map,
+    // so that plot and map say the same: the candidate of the map is taken; and where the map has no level, a tie with the first or last candidate that counts
+    // is a turn at the end of the range, as it was for the map (11 pixels of 6.5 million).
+    var tieEnd = false;
+    if (mapLevel !== undefined && mapLevel !== null) {
+      var km = Math.round((mapLevel - G[0]) / PLANET.step_m), cm = km >= 0 && km < G.length && km !== best.k ? cand(km) : null;
+      if (cm && cm.sse - best.sse <= 1e-5) best = cm;
+    } else if (mapLevel === null && best.k !== first && best.k !== last) tieEnd = cand(first).sse - best.sse <= 1e-5 || cand(last).sse - best.sse <= 1e-5;
+    var L = G[best.k], top = planetTop(), lo = Math.min.apply(null, xs), hi = Math.max.apply(null, xs), pct = function (v) { return Math.round(100 * Math.max(0, v)); };
+    out.level = L; out.rise1 = best.sl; out.dry = [(Sy[0] - best.sl * best.Sr[0]) / nd, (Sy[1] - best.sl * best.Sr[1]) / ng];
+    out.r2 = 1 - best.sse / Math.max(sse0, 1e-9); out.rise = best.sl * Math.max(0, top - L); out.nab = best.nab; out.top = top;
+    out.detail = best.nab + ' passes above it, fit explains ' + pct(out.r2) + ' % of the scatter within the seasons, rise of ' + out.rise.toFixed(2) + ' at the highest water';
+    if (best.k === first || best.k === last || tieEnd) out.why = 'no turn inside the water levels sampled';
+    else if (out.rise < F.rise_min) out.why = 'the rise at the highest water (' + out.rise.toFixed(2) + ') is too small to tell from scatter; ' + F.rise_min + ' is needed';
+    else if (out.r2 < F.r2_min) out.why = 'the scatter is too large for a clear turn: the fit explains ' + pct(out.r2) + ' % of the scatter within the seasons, ' + pct(F.r2_min) + ' % is needed';
+    else out.ok = true;
+    PLANET_SEASONS.forEach(function (se, w) { out.curves.push({ label: se.fit, color: se.color, pts: [{ x: lo, y: out.dry[w] }, { x: L, y: out.dry[w] }, { x: hi, y: out.dry[w] + best.sl * (hi - L) }] }); });
+    return out;
+  }
+
   // ---------- charts ----------
   if (window.Chart) {
     Chart.defaults.font.family = 'Roboto, Arial, sans-serif';
@@ -1057,6 +1161,7 @@
     if (S.info && S.info.elev !== null) lines.push({ value: S.info.elev, label: fs > 1 ? 'Ground (2021 lidar)' : 'Ground', color: '#7a4a12', ink: '#7a4a12', dash: [], width: 1.5 });
     // flooding points: labelled in the expanded chart only; in the panel the table under the chart gives the numbers
     (view ? view.fits : []).forEach(function (f) { if (f.level !== null && f.ok) lines.push({ value: f.level, label: fs > 1 ? FITS[f.method].word + ' ' + f.level.toFixed(2) + ' m' : '', color: '#111', ink: '#111', dash: FITS[f.method].dash, width: 1.5 }); });
+    if (view && view.planet && view.planet.ok) lines.push({ value: view.planet.level, label: fs > 1 ? 'floods from ' + view.planet.level.toFixed(2) + ' m' : '', color: '#111', ink: '#111', dash: [], width: 1.5 });
     if (idx.zero || (view && view.adjusted)) hl.push({ value: 0 });
     if (S.index === 'TMII') hl.push({ value: 0.2, dash: [4, 3], color: '#999', label: 'TMII 0.2' });
     return { lines: lines, hlines: hl, fs: fs };
@@ -1082,6 +1187,9 @@
       var P = periods()[f.period], tent = !f.ok;
       ds.push({ type: 'line', label: P.label + (tent ? ': tentative, from ' : ': floods from ') + f.level.toFixed(2) + ' m', data: f.curve, borderColor: P.color, backgroundColor: P.color, borderWidth: (tent ? 2 : 3) * fs, borderDash: tent ? [7 * fs, 5 * fs] : [], pointRadius: 0, pointHitRadius: 0,
         pointStyle: 'line', fill: false, tension: 0, order: -2, isFit: true });
+    });
+    if (withFits && view.planet && view.planet.ok) view.planet.curves.forEach(function (c) {
+      ds.push({ type: 'line', label: c.label, data: c.pts, borderColor: c.color, backgroundColor: c.color, borderWidth: 2.5 * fs, pointRadius: 0, pointHitRadius: 0, pointStyle: 'line', fill: false, tension: 0, order: -1, isFit: true });
     });
     if (withFits) view.fits.forEach(function (f) {
       if (!f.ok || !f.curve) return;
@@ -1202,6 +1310,8 @@
     var high = 0, noLevel = 0, top = -Infinity; good.forEach(function (p) { var x = levelOf(p); if (x === null || x === undefined) noLevel++; else { if (mhw !== null && x > mhw) high++; if (x > top) top = x; } });
     if (sensor.radar && isFinite(top)) box.appendChild(el('div', 'tp-small', 'The radar passes near 5:50 am and 5:40 pm Eastern Standard Time, when the big high tides do not occur: the highest water it has seen here is ' +
       top.toFixed(2) + ' m' + (info.elev !== null && info.elev !== undefined ? (top - info.elev > 0 ? ', ' + (top - info.elev).toFixed(2) + ' m above this square' : ', below this square') : '')));
+    if (sensor.planet && isFinite(top)) box.appendChild(el('div', 'tp-small', 'Highest water in its scenes: ' + top.toFixed(2) + ' m' + (info.elev === null || info.elev === undefined ? ''
+      : top > info.elev ? ', ' + (top - info.elev).toFixed(2) + ' m above its lidar ground height' : ', ' + (info.elev - top).toFixed(2) + ' m below its lidar ground height')));
     if (good.length) box.appendChild(el('div', 'tp-small', good.length + ' ' + passWord() + ' from ' + fmtDateLong(good[0].ms) + ' to ' + fmtDateLong(good[good.length - 1].ms) +
       (mhw !== null ? '; ' + high + ' with the water above mean high water' : '')));
     if (nLeft) box.appendChild(el('div', 'tp-small', nLeft + ' more ' + (nLeft === 1 ? 'pass is' : 'passes are') + ' left out: ground that never floods read wrong in ' + (nLeft === 1 ? 'it' : 'them') +
@@ -1219,8 +1329,18 @@
     LAG_CHOICES.forEach(function (m) { var o = el('option', '', m === 0 ? 'None (level at the pass)' : m + ' min before the pass'); o.value = String(m); sel.appendChild(o); });
     sel.value = String(S.lag); if (sel.value !== String(S.lag)) sel.value = cur0 || 'auto';
   }
+  function planetFitTable(box) {                     // PlanetScope: one row, the fit of the map layer on the points shown
+    var f = view.planet, ground = S.info && S.info.elev !== null && S.info.elev !== undefined ? S.info.elev : null, t = el('table'), head = el('tr'), tr = el('tr'), num = function (v) { return v === null ? '' : v.toFixed(2); };
+    ['Level (m)', 'Above ground', 'Dry NDWI, dormant', 'Dry NDWI, growing', 'Rise per m', 'Check'].forEach(function (h) { head.appendChild(el('th', '', h)); });
+    var th = el('thead'); th.appendChild(head); t.appendChild(th); var tb = el('tbody'); if (!f.ok) tr.className = 'weak';
+    [num(f.level), f.level === null || ground === null ? '' : signed(f.level - ground, 2) + ' m', num(f.dry[0]), num(f.dry[1]), num(f.rise1), f.ok ? 'ok: ' + f.detail : 'not reliable: ' + f.why]
+      .forEach(function (c) { tr.appendChild(el('td', '', c)); });
+    tb.appendChild(tr); t.appendChild(tb); box.appendChild(t);
+    box.appendChild(el('div', 'tp-small', 'The calculation of the map layer, on the points shown: one flooding level and one rise for both seasons, a dry value for each. The two lines of the plot. ' +
+      'Above ground = that level minus the lidar ground height.'));
+  }
   function renderFitTable() {
-    var box = $('fit-table'); box.innerHTML = ''; if (!view || !view.fits.length) return;
+    var box = $('fit-table'); box.innerHTML = ''; if (view && view.planet) { planetFitTable(box); return; } if (!view || !view.fits.length) return;
     var t = el('table'), head = el('tr'), ground = S.info && S.info.elev !== null && S.info.elev !== undefined ? S.info.elev : null;
     ['Method', 'Level (m)', 'Above ground', S.index + ' there', 'Check'].forEach(function (h) { head.appendChild(el('th', '', h)); });
     var th = el('thead'); th.appendChild(head); t.appendChild(th); var tb = el('tbody');
@@ -1274,7 +1394,7 @@
   function downloadCSV() {
     if (!S.series || !view) return;
     var cols = SENSORS[S.sensor].csv || SENSORS[S.sensor].indexes.map(function (b) { return [INDEXES[b].band, b.toLowerCase()]; });       // [stored band, column name]
-    var extra = S.sensor === 'landsat' ? ['wrs_path', 'path'] : ['relative_orbit', 'orbit'], shown = {}, lag = lagMinutes(), info = S.info || {};
+    var extra = SENSORS[S.sensor].csvExtra || (S.sensor === 'landsat' ? ['wrs_path', 'path'] : ['relative_orbit', 'orbit']), shown = {}, lag = lagMinutes(), info = S.info || {};
     view.pts.forEach(function (q) { shown[q.p.day + '|' + q.p.plat] = q; });
     var rows = [['date', 'time_utc', 'satellite', 'water_level_used_m_navd88', 'delay_min', 'level_at_pass_tide_tables_m', 'level_at_pass_with_weather_effect_m'].concat(cols.map(function (c) { return c[1]; }))
       .concat(['value_plotted', 'month', 'season', extra[0], 'pixel_lat', 'pixel_lon', 'ground_2021_lidar_m', 'shown_in_plot', 'pass_usable'])];
@@ -1282,7 +1402,7 @@
       var q = shown[p.day + '|' + p.plat], x = levelOf(p);
       rows.push([fmtDate(p.ms), fmtUtc(p.sod) + ':' + pad2(p.sod % 60), platLabel(p), x === null || x === undefined ? '' : x.toFixed(3), lag, p.hPred === null ? '' : p.hPred, p.hObs === null ? '' : p.hObs]
         .concat(cols.map(function (c) { var v = p.v[c[0]]; return v === undefined ? '' : +v.toFixed(4); }))
-        .concat([q ? +q.y.toFixed(4) : '', p.month + 1, SEASONS[seasonOf(p.month)].label.split(' ')[0], p[extra[1]], S.point.lat.toFixed(6), S.point.lon.toFixed(6),
+        .concat([q ? +q.y.toFixed(4) : '', p.month + 1, isPlanet() ? planetSeason(p.month) || 'neither' : SEASONS[seasonOf(p.month)].label.split(' ')[0], p[extra[1]], S.point.lat.toFixed(6), S.point.lon.toFixed(6),
           info.elev === null || info.elev === undefined ? '' : info.elev, q ? 1 : 0, p.ok ? 1 : 0]));
     });
     var text = rows.map(function (r) { return r.map(function (v) { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\n') + '\n';
@@ -1305,16 +1425,18 @@
     var sat = $('sat-seg').querySelectorAll('button');
     for (var i = 0; i < sat.length; i++) sat[i].classList.toggle('on', sat[i].dataset.v === S.sensor);
     var seg = $('idx-seg'); seg.innerHTML = '';
-    (SENSORS[S.sensor].mapOnly ? [] : SENSORS[S.sensor].indexes).forEach(function (name) {
+    (noPlot() ? [] : SENSORS[S.sensor].indexes).forEach(function (name) {
       var b = el('button'); b.type = 'button'; b.dataset.v = name; b.appendChild(el('b', '', name)); b.appendChild(el('span', '', INDEXES[name].sub));
       if (name === S.index) b.classList.add('on');
       b.addEventListener('click', function () { if (S.index === name) return; S.index = name; S.cut = null; if (S.series) renderAll(); renderToggles(); writeHash(); });
       seg.appendChild(b);
     });
     var idx = INDEXES[S.index] || {};
-    $('idx-note').textContent = SENSORS[S.sensor].mapOnly ? 'PlanetScope has a map layer only so far: the flooding level of each 3 m pixel. A click reads the level of the pixel; no plot is drawn.' : idx.note || '';
+    $('idx-note').textContent = noPlot() ? 'PlanetScope has a map layer only so far: the flooding level of each 3 m pixel. A click reads the level of the pixel; no plot is drawn.'
+      : (idx.note || '') + (isPlanet() && PLANET && S.overlay !== 'level' ? ' ' + (PLANET.credit || PLANET.attribution) : '');      // with its map layer on, the note of the layer carries the line
     $('level-sel').value = S.level; $('color-sel').value = S.colorBy;
-    $('deseason').checked = S.deseason && !idx.noSeason; $('deseason').disabled = !!idx.noSeason;
+    $('deseason').checked = S.deseason && !noSeason(idx); $('deseason').disabled = noSeason(idx);
+    $('fit-row').hidden = isPlanet();                  // PlanetScope: the fit of its map layer is always drawn, the four general ways are not offered
     var radar = isRadar();                              // radar: "season" becomes the pixel's dry value per orbit, and the 3 x 3 mean is offered
     $('deseason-lab').textContent = radar ? 'Dry value:' : 'Season:';
     $('deseason-text').textContent = radar ? 'take the pixel\'s usual low-water brightness out' : 'take the pixel\'s usual seasonal value out';
@@ -1337,7 +1459,7 @@
     $('fade-row').hidden = S.overlay === 'none'; $('fade').value = String(S.fade); $('fade-val').textContent = S.fade + ' %';
     $('su-row').hidden = !isTrend(S.overlay); var sub = $('su-row').querySelectorAll('button'); for (var u = 0; u < sub.length; u++) sub[u].classList.toggle('on', sub[u].dataset.v === S.sure);
     var hasWeak = hasCells && !!cur.cells.weak, wkb = $('wk-row').querySelectorAll('button'); $('wk-row').hidden = !(S.overlay === 'level' && hasWeak); for (var w = 0; w < wkb.length; w++) wkb[w].classList.toggle('on', wkb[w].dataset.v === S.weak);
-    $('color-sel').disabled = changeView(); $('color-sel').title = changeView() ? 'With the change layer on, the points are coloured by period' : '';
+    $('color-sel').disabled = changeView() || isPlanet(); $('color-sel').title = isPlanet() ? 'PlanetScope points are coloured by the two seasons of its fit' : changeView() ? 'With the change layer on, the points are coloured by period' : '';
     var TI = trendIdx(cur ? cur.key : null), lv = TI && TI.levels ? TI.levels : {}, real = function (k) { return lv[k] ? Math.max(0, Math.round((100 - lv[k].of_marked_by_chance_pct) / 10)) : (k === '2' ? 7 : 8); };
     var chance = TI ? Math.round(TI.by_chance_rising_pct + TI.by_chance_falling_pct) : 6, gt = TI ? TI.give_or_take_median_cm : 3.5, yrsT = TI && TI.years ? TI.years : '', sname = SENSORS[cur ? cur.key : S.sensor].name, nper = periods().length === 2 ? 'two' : 'three';
     var showNote = 'Show: "High confidence" keeps the strong and moderate pixels, those beyond twice their uncertainty (about ' + real('2') + ' in 10 of them are real); "Strong" those beyond three times (about ' + real('3') + ' in 10); "Weak" the rest. ' +
@@ -1353,7 +1475,7 @@
             : 'Colour: the change in flood level of a pixel, ' + sname + ', ' + yrsT + ', in cm per decade (orange-red: floods higher; blue: floods lower). The median uncertainty of a pixel is \u00b1' + gt + ' cm per decade, so read patches, not single squares. ' + showNote)
           : 'Colour the pixels by the water level at which they start to flood, by their tide delay, or by the change in that flooding level.';
     if (S.overlay !== 'none' && cur && cur.grid.gaps) $('ov-note').textContent += ' Plain grey: the data set holds no ' + SENSORS[cur.key].name + ' readings for the pixel. That is a gap in the stored imagery, not a result.';
-    if (cur && SENSORS[cur.key].mapOnly && S.overlay === 'level' && cur.meta.planet) {      // PlanetScope: what the layer is made from, and why most of the marsh stays clear
+    if (cur && SENSORS[cur.key].planet && S.overlay === 'level' && cur.meta.planet) {      // PlanetScope: what the layer is made from, and why most of the marsh stays clear
       var PM = cur.meta.planet;
       $('ov-note').textContent = 'Colour: the water level at which the NDWI of a 3 m PlanetScope pixel starts to rise, from ' + PM.scenes + ' scenes (' + PM.scenes_march + ' of March and ' + PM.scenes_june_september +
         ' of June to September, ' + PM.first.slice(0, 4) + ' to ' + PM.last.slice(0, 4) + '). A first look: the highest water in these scenes is ' + PM.highest_water_m.toFixed(2) + ' m, below the marsh platform, so only low ground ' +
@@ -1407,9 +1529,15 @@
     });
     buildChartArea();
   }
+  var shownSensor = null, indexBefore = null;      // the satellite the controls were last set for; the index in use before PlanetScope (which plots NDWI alone) was picked
   function setSensor(key, point) {
-    S.sensor = key; if (!SENSORS[key].mapOnly && SENSORS[key].indexes.indexOf(S.index) < 0) { S.index = SENSORS[key].indexes[0]; S.cut = null; }      // a cut-off in index units means nothing in dB
-    if (SENSORS[key].mapOnly && S.overlay !== 'level') S.overlay = 'level';       // PlanetScope has the flooding-level layer and nothing else: show it
+    var was = shownSensor; shownSensor = key; S.sensor = key;
+    if (!SENSORS[key].planet && was && SENSORS[was].planet && indexBefore && SENSORS[key].indexes.indexOf(indexBefore) >= 0 && S.index !== indexBefore) { S.index = indexBefore; S.cut = null; }      // back from PlanetScope: the index that was in use before
+    if (!SENSORS[key].planet) indexBefore = null;
+    if (SENSORS[key].indexes.indexOf(S.index) < 0) { if (SENSORS[key].planet) indexBefore = S.index; S.index = SENSORS[key].indexes[0]; S.cut = null; }      // a cut-off in index units means nothing in dB
+    // PlanetScope has the flooding-level layer and nothing else. Another layer becomes that one; so does no layer when the satellite is picked from another one
+    // or has no plots, so that the few pixels with a level can be found.
+    if (SENSORS[key].planet && S.overlay !== 'level' && (S.overlay !== 'none' || noPlot() || (was && was !== key))) S.overlay = 'level';
     S.series = null; view = null; S.req++;             // the plot on screen belongs to the other satellite: nothing re-draws it while the new one loads
     var id = S.marsh;
     renderToggles(); status('Loading the ' + SENSORS[key].name + ' grid...', 'busy');
@@ -1425,7 +1553,7 @@
   // ---------- marshes ----------
   function sensorOn(key, id) {                       // does this marsh have tables for this satellite?
     if (!SENSORS[key].indexes.length) return false;
-    if (SENSORS[key].mapOnly) return !!(PLANET && PLANET.marshes && PLANET.marshes[id]);
+    if (SENSORS[key].planet) return !!(PLANET && PLANET.marshes && PLANET.marshes[id]);
     return id === GREAT ? !!INDEX.sensors[key] : !!(marshOf[id] && marshOf[id].sensors[key]);
   }
   function km2Text(a) { return a >= 0.1 ? a.toFixed(1) : a >= 0.01 ? a.toFixed(2) : 'under 0.01'; }
@@ -1567,7 +1695,7 @@
     '<div class="tp-seg" id="iv-sat-seg" role="group" aria-label="Satellite"> ',
     '<button type="button" data-v="landsat"><b>Landsat</b><span>30 m, since 1984</span></button> ',
     '<button type="button" data-v="sentinel2"><b>Sentinel-2</b><span>20 m, since 2015</span></button> ',
-    '<button type="button" data-v="planetscope"><b>PlanetScope</b><span>3 m, map layer only</span></button> ',
+    '<button type="button" data-v="planetscope"><b>PlanetScope</b><span>3 m, since 2020</span></button> ',
     '<button type="button" data-v="sentinel1" data-on="10 m radar, since 2015" disabled title="Sentinel-1 radar is being prepared and will be switched on here"><b>Sentinel-1</b><span>radar, in preparation</span></button> ',
     '</div> ',
     '<div class="tp-h">What to plot</div> ',
@@ -1796,9 +1924,15 @@
     'and read a little differently; the dry-value switch takes each orbit\'s usual low-water brightness out. The ',
     'radar passes near 5:50 am and 5:40 pm, when only small high tides occur on this coast, so squares above about ',
     '1.3 m rarely show flooding in the radar record.</p> ',
+    '<p><b>PlanetScope.</b> 3 m pixels, for the Great Marsh and Barnstable Harbor, from the scenes the project holds so far ',
+    '(the note under its map layer gives their number). It has no shortwave infrared band, so its index is NDWI. The dry ',
+    'value of NDWI differs between the growing season (June to September) and the dormant season (October to April), so ',
+    'its fit gives each season a dry value of its own and both seasons the same flooding level and the same rise: the two ',
+    'lines of the plot, which is also the calculation of its map layer. No scene so far has water over the marsh platform, ',
+    'so only low ground shows a flooding level. The tide delay of a pixel is that of the Sentinel-2 pixel it lies in.</p> ',
     '<p><b>Sources.</b> Landsat Collection 2 and Sentinel-2 surface reflectance, from the MassMarsh pixel series ',
-    '(UMass Amherst); Sentinel-1 radar (Copernicus, ground-range detected scenes); NOAA CO-OPS tide predictions and ',
-    'water levels.</p> ',
+    '(UMass Amherst); Sentinel-1 radar (Copernicus, ground-range detected scenes); PlanetScope surface reflectance ',
+    '(Planet Labs PBC, Education and Research Program; derived values only); NOAA CO-OPS tide predictions and water levels.</p> ',
     '</details> ',
     '<div class="tp-row tp-foot"> ',
     '<button type="button" class="small" id="iv-copy-link">Copy link to this view</button> ',
@@ -1884,6 +2018,7 @@
     if (modal) modal.close();
     [ui.holder, ui.timeHolder].forEach(function (hd) { if (hd) destroyChart(hd); }); ui = {};
     cur = null; S.series = null; view = null;        // the marsh, the satellite and the pixel stay in S for the next start
+    shownSensor = null;                              // the next start sets the controls afresh: a link then keeps the map layer it names
     history.replaceState(null, '', plainUrl());
   }
 
