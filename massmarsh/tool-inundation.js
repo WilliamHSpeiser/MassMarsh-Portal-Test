@@ -77,7 +77,7 @@
   'use strict';
 
   // ---------- constants ----------
-  var HOSTS = ['https://marsh01.ecs.umass.edu/share/massmarsh_rs/', 'https://marsh02.ecs.umass.edu:8443/share/massmarsh_rs/'];   // marsh02 mirrors marsh01
+  var HOSTS = ['https://marsh01.ecs.umass.edu/web/massmarsh_rs/', 'https://marsh02.ecs.umass.edu:8443/share/massmarsh_rs/'];   // marsh01 serves the NAS folder U:\web\massmarsh_rs (since 2026-12-17); marsh02 mirrors the older SSD copy
   var TOOL_ID = 'inundation_viewer';
   var DATA = MM.DATA.base + 'inundation-viewer/';        // the repo's data folder, relative to the page
   var MDATA = DATA + 'm/';      // tables of the other marshes and the map layers (scripts/build_inundation_viewer_marshes.py)

@@ -18,7 +18,7 @@
 window.MM = (function () {
   'use strict';
 
-  var HOSTS = ['https://marsh01.ecs.umass.edu/share/massmarsh_rs/', 'https://marsh02.ecs.umass.edu:8443/share/massmarsh_rs/'];   // marsh02 answers on 8443 (IIS owns 443 there); its folder is mirrored nightly from marsh01
+  var HOSTS = ['https://marsh01.ecs.umass.edu/web/massmarsh_rs/', 'https://marsh02.ecs.umass.edu:8443/share/massmarsh_rs/'];   // marsh01 serves the NAS folder U:\web\massmarsh_rs at /web/ (since 2026-12-17); fallback: marsh02 on 8443 (IIS owns 443 there), the nightly mirror of the older marsh01 SSD copy D:\share\web\massmarsh_rs
   var LOCAL = /[?&]local=1/.test(location.search);           // workstation symlinks instead of the servers
   var DATA_BASE = window.MM_DATA_BASE || '../data/';            // repo data folder relative to the page (the beta site sets window.MM_DATA_BASE = 'data/')
   var LOCAL_HOST = DATA_BASE + 'server/';
