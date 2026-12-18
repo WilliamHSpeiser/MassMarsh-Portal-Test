@@ -35,7 +35,7 @@ import pandas as pd
 from pyproj import Transformer
 
 WORK = '/home/williamcoast/Desktop/Projects/TidePixelExplorer'
-SERVER = 'https://marsh01.ecs.umass.edu/share/massmarsh_rs/'
+SERVER = 'https://marsh01.ecs.umass.edu/web/massmarsh_rs/'
 SENSORS = {   # cube folder, pixel size, offset of the true footprint from the lattice cell (east, north), repeat-listing rule
     'landsat': ('pixel_cube/', 30.0, (15.0, -15.0), 'first_listing'),
     'sentinel2': ('pixel_cube_s2/', 20.0, (0.0, 0.0), 'first_valid'),

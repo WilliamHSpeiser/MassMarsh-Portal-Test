@@ -10,7 +10,7 @@ longitude / latitude and rounded to DECIMALS places.
   /home/williamcoast/anaconda3/envs/lidar_extract/bin/python scripts/build_channel_viewer_data.py
         [--out /mnt/fastdata/massmarsh_ingest/channels] [--simplify 0.36] [--layers ditch,naip] [--complexes 3,48]
 
-Output (publish by copying the folder to /mnt/marsh01web/massmarsh_rs/channels/; the viewer reads <server>/channels/):
+Output (publish by copying the folder to /mnt/marshdata/web/massmarsh_rs/channels/; the viewer reads <server>/channels/):
   index.json                 layers, labels, provenance, per-complex polygon counts and file sizes
   <layer>/<complex>.json.gz  {"layer", "complex", "n", "split_names", "id": [fid], "area_m2": [], "split": [index into split_names],
                               "polys": [ [ [outer x,y,x,y,...], [hole x,y,...], ...] per polygon part ] per polygon,
@@ -55,7 +55,7 @@ LAYERS = {
 }
 SPLITS = ['train', 'val', 'test', 'none']
 README = """William Speiser, wspeiser@umass.edu
-massmarsh_rs / channels (marsh01 web share, served at https://marsh01.ecs.umass.edu/share/massmarsh_rs/channels/)
+massmarsh_rs / channels (NAS web folder served by marsh01 at https://marsh01.ecs.umass.edu/web/massmarsh_rs/channels/)
 {date}
 
 Channel and ditch polygons for the Channel Viewer of the experimental portal page (massmarshviewer.com/experimental), built by
