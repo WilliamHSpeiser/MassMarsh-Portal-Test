@@ -9,12 +9,11 @@
   var el = MM.el, add = MM.add, thin = MM.thin, button = MM.button, setStatus = MM.setStatus, S = MM.S, map = MM.map;
   var LOCAL = /[?&]lidar=local/.test(location.search);
   var DATASETS = [
-    { key: '2021', name: '2021 USGS CoNED', description: 'USGS Coastal National Elevation Database', files: ['lidar_mosaic_USGS_2021_Coned_slice1_south.tif', 'lidar_mosaic_USGS_2021_Coned_slice2.tif', 'lidar_mosaic_USGS_2021_Coned_slice3.tif', 'lidar_mosaic_USGS_2021_Coned_slice4_north.tif'] },
+    { key: '2021', name: '2021 USGS 3DEP', description: 'USGS 3DEP Lidar DEM: MA_CentralEastern_2021_B21 (flown March-April 2021)', files: ['lidar_mosaic_USGS_2021_Coned_slice1_south.tif', 'lidar_mosaic_USGS_2021_Coned_slice2.tif', 'lidar_mosaic_USGS_2021_Coned_slice3.tif', 'lidar_mosaic_USGS_2021_Coned_slice4_north.tif'] },
     { key: '2018b', name: '2018 USACE NCMP', description: 'USACE NCMP Topobathy LiDAR DEM: East Coast', files: ['LiDAR_DEM_20180601.tif'] },
     { key: '2018a', name: '2018 Nantucket/MassGIS', description: 'Town of Nantucket / MassGIS LiDAR DEM', files: ['LiDAR_DEM_20180101.tif'] },
     { key: '2016', name: '2016 NGS MV/Nantucket', description: 'NGS Topobathy LiDAR DEM: Martha\'s Vineyard & Nantucket', files: ['LiDAR_DEM_20161004.tif'] },
     { key: '2015b', name: '2015 USACE NAE', description: 'USACE NAE Topobathy LiDAR DEM', files: ['LiDAR_DEM_20150101.tif'] },
-    { key: '2015a', name: '2015 NGS Buzzards Bay', description: 'NGS Topobathy LiDAR DEM: Buzzards Bay MA', files: ['LiDAR_DEM_20140901.tif'] },
     { key: '2014', name: '2014 USACE NAE Newbury', description: 'USACE NAE Topobathy LiDAR DEM: Newbury MA', files: ['LiDAR_DEM_20140601.tif'] },
     { key: '2013c', name: '2013-14 USGS Post-Sandy', description: 'USGS CMGP Post-Sandy LiDAR DEM', files: ['LiDAR_DEM_20131115.tif'] },
     { key: '2013b', name: '2013 USACE NAE Oct', description: 'USACE NAE October Topobathy LiDAR DEM', files: ['LiDAR_DEM_20130901.tif'] },
