@@ -120,7 +120,8 @@
 .tp-legend-gap .sw { flex: none; width: 24px; height: 12px; border: 1px solid #999; background: #8e8e8a; }
 .tp-legend-read { font-size: 11px; color: #222; margin-top: 2px; min-height: 1.3em; }
 /* stacked layout: the legend reaches across the map, so it sits clear of the caption in the bottom left corner */
-@media (max-width: 800px) { .tp-legend { bottom: 60px; } }
+/* ... and it stays below the buttons of the map (top right), scrolling when it has more lines than fit */
+@media (max-width: 800px) { .tp-legend { bottom: 60px; max-height: calc(100% - 180px); overflow-y: auto; } }
 /* change since 1984 (map layers): the three classes in the legend, and the two-way "Show as" switch under the layer buttons */
 .tp-legend-key { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #222; margin-top: 4px; }
 .tp-legend-key .sw { flex: none; width: 24px; height: 12px; border: 1px solid #999; }
