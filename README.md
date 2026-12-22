@@ -271,33 +271,47 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     the two satellites share (within 5 cm for 98.5 % and 99.8 %). None of the 2,808 cells added in the Great
     Marsh (one patch at its western end, 42.753 N 70.917 W) has a flooding level, and neither do the Landsat cells
     on that ground.
-- PlanetScope (2026-12-14 a map layer; plots since 2026-12-15): a fourth satellite choice, for the marshes that have scenes
-  (the Great Marsh and Barnstable Harbor, 26 and 24 scenes in the fit). Map layer: the water level at which the NDWI of each
-  3 m PlanetScope pixel starts to rise. `data/inundation-viewer/m/planetscope_index.json` and `m/c<id>_planetscope_level.png`
-  (8-bit, one image pixel per 3 m pixel: 0 not a marsh pixel, 255 no level, else `level0_m + (value - 1) * step_m`; the page
-  checks three sums after decoding it) are written by `scripts/build_inundation_viewer_planetscope.py` from the analysis in
-  `TidePixelExplorer/planet_ndwi/` (`RESULTS.md` section 44 of `inundation_methods/`). The pixels sit on a longitude /
-  latitude lattice (`latticeLL`, `latticeXY` in the tool). No scene has water over the marsh platform, so only low ground has
-  a level (4 % and 10 % of the pixels); the note under the layer says so.
-  - Plots: the same script writes a pixel-series cube to a work folder (`pixel_cube_planet/`: NDWI x 10000 of every scene for
-    every 3 m marsh pixel, blocks of 32 x 32 pixels in the block format of the other cubes, 8,092 blocks, 0.47 GB; a block
-    header also gives each pixel's tide delay and lidar height) and per marsh a pass table in the repo
-    (`m/c<id>_planetscope_passes.json`: the scenes, the scene check, the water levels at 49 delays as float32). The cube is the
-    per-date NDWI the Planet Viewer products already serve from marsh01, arranged by pixel. It goes on marsh01 as
-    `massmarsh_rs/pixel_cube_planet/` (William's copy or approval). The page must not be pushed with a cube named in the index
-    before the cube is on the server: a click would answer "Could not load this pixel (HTTP 404)".
-  - The plot is NDWI against water level with the fit of the map layer drawn in (`planetFit`): one flooding level and one rise
-    for both seasons, a dry value for each (growing June to September, dormant October to April); the points are coloured by
-    those seasons. With the settings the page opens on it repeats the calculation of the map layer. Tested 2026-12-15 on 3,653
-    random pixels of the two marshes and on the 311 pixels where double and single precision disagree: the plot gives the level
-    of the map on all of them, and no level where the map has none. (The map was computed in single precision, where two
-    candidate levels that fit equally well can change places; such ties go the way of the map, see the comment in `planetFit`.)
-    The four general flooding-point fits and "take the season out" are not offered for PlanetScope. Without `cube` in the index
-    the satellite is a map layer only.
-  - No imagery is in the repo or in the cube. Values of single scenes are in the cube only (the same derived NDWI as the
-    Planet Viewer products).
-  - To update after new scenes: `planet_ndwi.py` (stack, lidar, table, figure, fit, report), then the build script (it writes
-    the cube anew), copy the cube to marsh01, then `python scripts/build_experimental.py VERSION --experimental-only`.
+- PlanetScope (2026-12-14 a map layer; plots since 2026-12-15; fed from the data server since 2026-12-21): a fourth
+  satellite choice, for the marshes the project holds scenes of. Map layer: the water level at which the NDWI of each 3 m
+  PlanetScope pixel starts to rise. The pixels sit on a longitude / latitude lattice (`latticeLL`, `latticeXY` in the tool).
+  - Nothing of it is in this repository. The page asks the data server for ONE file by a fixed name at every page load,
+    uncached: `massmarsh_rs/pixel_cube_planet_v2/planetscope_index.json` (`PLANET_INDEX`, `loadPlanetIndex`). It lists
+    the marshes that have the satellite and for each the folder of its LAYER in use (`cube`, e.g.
+    `pixel_cube_planet_v2/c3/b20261222000855/`) and of its PIXEL SERIES (`blocks_cube`, e.g. `.../c3/k20261221235741/`),
+    its lattice and check sums. In the layer folder: `level.png` (8-bit, one image pixel per 3 m pixel: 0 not a marsh
+    pixel, 255 no level, else `level0_m + (value - 1) * step_m`; the page checks three sums after decoding it),
+    `level_weak.png` where the fit has a weak class (same coding, the levels of that class alone) and `passes.json` (the
+    passes, the pass check, the water levels at 49 delays as float32, and `fit`: the rule of the fit for this marsh). In
+    the series folder: the blocks `c<id>/<row>_<col>.bin` (16 x 16 pixels, the block format of the other cubes; a header
+    also gives each pixel's tide delay and lidar height). So a new marsh, new scenes of a marsh or a new fit show on the
+    page with NO page build and NO push, and a new fit copies only the small layer folder. Without an answer from the
+    server within 8 s the satellite is not offered.
+  - A pass is one satellite on one UTC day (the frames of its strip merged). The fit gives each GROUP of passes a dry NDWI
+    of its own and all of them the same flooding level and the same rise (`planetFit`, `planetGroups`). What a group is
+    comes with the marsh's rule (`fit.baseline`): a season and a sensor kind (growing June to September, dormant October
+    to April; the 8-band SuperDoves and the older 4-band Doves read NDWI on different bands), or a month and a sensor
+    kind. With monthly groups the plot shows NDWI above the dry value of the pass's group, so one line fits all
+    (`planetAdjust`). The rule also says which sensor kinds are in the fit (`fit.kinds`), the thresholds, whether the
+    departure of never-flooded ground is taken out of each pass (`fit.pass_correction`, `corr_f32`), and the weak class
+    (`fit.weak`: a level whose fit explains less than `r2_min` of the scatter but whose rise is at least `t_min` times
+    its uncertainty; drawn with the others, "Show" takes it out, as for Landsat). With the settings the page opens on,
+    the plot repeats the calculation of the map layer, class included. (The map is computed in single precision, where
+    two candidate levels that fit equally well can change places; such ties go the way of the map, see the comment in
+    `planetFit`.) The four general flooding-point fits and "take the season out" are not offered for PlanetScope.
+  - The data: `TidePixelExplorer/planet_cube/planet_cube.py` keeps a pixel store (NDWI of every pass for every 3 m marsh
+    pixel) from the scene archives, fits it, and calls `scripts/build_inundation_viewer_planetscope.py`, which writes the
+    server folder (a folder per marsh; a pixel series is written again only when its passes changed, a layer only when
+    its fit changed). **To update after new scenes have arrived: `python -u planet_cube.py update`** (Chapter3 env; it
+    sets up marshes new to the archive, reads only the new passes, refits and builds only what changed, copies only
+    what the server lacks to `/mnt/marshdata/web/massmarsh_rs/pixel_cube_planet_v2/`, switches the index last and reads
+    the result back over HTTPS). `--no-publish` stops before the server. Which fit the layer shows is one setting there
+    (`LAYER_FIT`). Writing to the server is William's to run or approve.
+  - The first cube (`massmarsh_rs/pixel_cube_planet/`, 27 + 26 scenes, blocks of 32 x 32 pixels, its index and pass
+    tables in `data/inundation-viewer/m/` of this repository) is what the page of 2026-12-16 read; the page no longer
+    uses it and its tables were removed from the repository on 2026-12-21.
+  - No imagery is in the repo or in the cube. Values of single passes are in the cube only (derived NDWI). Scenes come
+    from Planet's Education and Research Program and, since December 2026, the NASA Commercial SmallSat Data Acquisition
+    Program.
 - Transparency of the map layers (2026-12-15): one slider under the layer buttons, for every layer and satellite (`S.fade`,
   per cent; `tp=` in the address; 15 % is what the layers had until then). The grey of the pixels without readings fades
   with the layer.
