@@ -391,7 +391,7 @@ def cube(cid, s, days, plat, out, stamp):
     assert n == len(starts) == len([f for f in os.listdir(d) if f.endswith('.bin')])
     entry = dict(crs='EPSG:4326', west=round(float(T[2]), 9), north=round(float(T[5]), 9), dlon=float(T[0]), dlat=float(-T[4]), width=int(s['width']), height=int(s['height']),
                  res_m=3, block_px=BLOCK, nscenes=len(days), marsh_pixels=P, mask=f'complex {cid}: the 3 m pixels inside a Sentinel-2 cell of the marsh', bands='ndwi', built=stamp,
-                 source='PlanetScope surface reflectance (8-band SuperDove and 4-band Dove), NDWI = (green - NIR) / (green + NIR), usable-data mask applied; one reading a pass '
+                 source='PlanetScope surface reflectance (8-band SuperDove and 4-band Dove), NDWI = (green - NIR) / (green + NIR), usable-data mask applied (scenes with more than 0.5 % cloud: cloud and shadow by OmniCloudMask, snow by the usable-data mask); one reading a pass '
                         '(a satellite on a day, the frames of its strip merged)', blocks=blocks)
     for q in (0, len(starts) // 2, len(starts) - 1):                                   # read three blocks back and compare them with the store
         idx = order[starts[q]:ends[q]]; p = os.path.join(d, f'{int(by[idx[0]])}_{int(bx[idx[0]])}.bin')
