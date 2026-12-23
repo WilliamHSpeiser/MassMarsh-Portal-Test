@@ -128,7 +128,9 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     delay is drawn only on pixels that have a flooding level (`overlayValue`). The tables still hold a delay for every
     pixel, which the plot of a pixel uses; it is the value of the often-flooded pixels within about 1 km, not a result
     of the pixel itself (only 16 % of the Sentinel-2 and 22 % of the Landsat pixels have a say in it). The radar has
-    no flooding-level table, so its delay layer is not offered.
+    no flooding-level table, so its delay layer is not offered. Since 2026-12-22 (William: "fill more pixels for the tide
+    delay maps") a weak level counts too, and so does a PlanetScope pixel that floods only under the highest tides; where no
+    flooding was seen it stays blank.
   - Change (2026-12-09, William: "Yes, trend layer", and "a layer that just says a increasing, no change,
     decreasing"; then: "Floods higher" and "Floods lower"; then: "Just make the map layer name "Change""). A fourth
     choice under "Map layer", for Landsat (1984 to 2026) and Sentinel-2 (2015 to 2026), with two views: floods
@@ -167,6 +169,15 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     `m/weak_landsat_index.json` are written by `python -u scripts/build_inundation_viewer_weak.py` from
     `TidePixelExplorer/ma_marshes/ma_weak.py` (`RESULTS.md` section 29); the cell tables are untouched. In the tool:
     `isWeakCell`, "Show: All / Strong and moderate / Weak" (`wk=no|only`).
+    Since 2026-12-22 the class also holds the pixels with a level under the UPTURN RULE, for Landsat and Sentinel-2: a rise too
+    small for the other rules that nearly every pass with higher water shows (the rule of the PlanetScope layer, below, with the
+    tide of the station scaled to the North Shore's; `TidePixelExplorer/ma_marshes/ma_steady.py`). Pixels with a level, all
+    marshes: Landsat 119,499 of the run and 55,157 weak (39,430 by the upturn rule), Sentinel-2 304,693 and 119,805. Within
+    15 cm of the lidar ground: Landsat 60 % of the run's levels, 55 % of the weak ones; Sentinel-2 58 % and 43 %.
+    `m/c<id>_weak_<satellite>.json` marks the pixels of the upturn rule (`upturn_bits`, or `upturn` = how many when it is all or
+    none), and `m/weak_<satellite>_index.json` carries the rule and these numbers for the help text (`weakShare`). The plot repeats
+    the rule (`upturnFit`); with the settings of the map its line starts at the level of the map, because the page holds 4 to
+    18 passes fewer than the analysis.
   - Pixels without readings (2026-12-08). Where the cube holds no reading at all for marsh cells of a complex, its
     grid table carries a second bitmap on the same lattice window: `nodata_mask` (with `nodata_cells`, and
     `nodata_in_grid` = how many of them are cells of `mask`). A cell is in it when it touches the outline and is not
@@ -287,7 +298,8 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     - `passes.json`: the passes, the pass check, the water levels of the tide station at 49 delays as float32, and `fit`,
       the rule of the fit for this marsh.
     - `water/`: the marsh gauge, i.e. the water level and the offset of every pass at every 250 m block, in files of 960 m
-      (`gaugeAt`); `change.bin` and `years/`: the change through the years (next bullet).
+      (`gaugeAt`); `change.bin` and `years/`: the change through the years; `own.png` and `own/`: the change from PlanetScope
+      alone (both below).
     In the series folder: the blocks `c<id>/<row>_<col>.bin` (16 x 16 pixels, the block format of the other cubes; a header
     also gives each pixel's lidar height). So a new marsh, new scenes of a marsh or a new fit show on the page with NO page
     build and NO push, and a new fit copies only the small layer folder. Without an answer from the server within 8 s the
@@ -301,7 +313,11 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     one the marsh around the pixel reports, the pass's offset there is taken out of the reading. Strong = the fit explains
     half or more of the scatter and two halves of the passes give the level within 10 cm; moderate = one of the two; weak =
     a clear turn alone (its rise at least 7 times its uncertainty); fewer than 8 passes above the level: no level, fewer
-    than 11: weak at most. "Water level" offers the tide tables instead. The other marshes (7, 8, 155, 156 are too small, 48
+    than 11: weak at most. Where that gives no level, the STEADY RISE is asked (2026-12-22; William pointed at a pixel with "a clear
+    upturn in the water level vs ndwi map, but you list it as "no water seen""): a rise however small counts, always as weak,
+    when four of five passes above a level (two of three where that finds none) read wetter than the pixel's usual scatter
+    (`TidePixelExplorer/planet_cube/steady_rise.py`; `planetSteady` in the tool; `fit.steady` holds its numbers). It gave the Great
+    Marsh a level on 76 % of its pixels instead of 62 %. "Water level" offers the tide tables instead. The other marshes (7, 8, 155, 156 are too small, 48
     has too few scenes) keep the level of the station at the delay of the Sentinel-2 pixel and one fit: a level, or the weak
     class; the words strong and moderate are not used there. With the settings the page opens on, the plot
     repeats the calculation of the map layer, class included. (The map is computed in single precision, where two candidate
@@ -309,7 +325,8 @@ William asked for the move and the name on 2026-12-08. The tables and the series
     four general flooding-point fits and "take the season out" are not offered for PlanetScope.
   - The data: `TidePixelExplorer/planet_cube/`. `planet_cube.py` keeps a pixel store (NDWI of every pass for every 3 m
     marsh pixel) from the scene archives and makes the first fit; `planet_lag.py` runs the marsh gauge, the levels and
-    their classes (`logs_classes.py`); `marsh_change.py` the change through the years;
+    their classes (`logs_classes.py`), then `steady_rise.py`, and `year_bins.py` for the change from PlanetScope alone;
+    `marsh_change.py` works out the change through the years;
     `scripts/build_inundation_viewer_planetscope.py` writes the server folder (a folder per marsh; a pixel series is written
     again only when its passes changed, a layer folder only when something in it changed). **To update after new scenes have
     arrived: `python -u planet_cube.py update`** (Chapter3 env; it sets up marshes new to the archive, reads only the new
@@ -332,6 +349,16 @@ William asked for the move and the name on 2026-12-08. The tables and the series
   `m/c<id>_trend_<satellite>.json`, which every other marsh shows. Address: `yr=ten`, `yr=long`; a link with `ov=trend` and no
   `yr` opens the satellite alone. Data: the layer folder of the marsh on the server (`change.bin`, `years/`), written from
   `marsh_change.py`; write-up `inundation_methods/RESULTS.md` sections 44o to 44s.
+- PlanetScope alone (2026-12-22; complexes 1 to 6; William: "a change product for planet scope at the planet scope resolution
+  that works the same way as our "sentinel 2 alone" or "landsat alone" product where you find the most amount of binning years
+  possible"): under "Change", with PlanetScope in use, the rate at which the flooding level of every 3 m pixel changes, in cm per
+  decade against the marsh around (`ownView`, `ownData`, `loadOwn`). The curve of the pixel is held and slid along the water axis year
+  by year; a year is a bin of its own as soon as its error is 10 cm or less, otherwise it is joined with the next; a line
+  through the bins gives the rate. A click plots the bins with their errors. Every canopy season has a rise of its own (low marsh
+  reads the same water wetter in March than in August), and every pass is moved to the mean image position first (images lie up
+  to 2 m beside each other, which had colored opposite creek banks in opposite colors). Strong and moderate are set for every step of
+  height so that whole months dealt out at random would give few of them; the legend says how many. Data: `own.png` and `own/` of the layer folder,
+  from `TidePixelExplorer/planet_cube/year_bins.py`; its checks: `planet_cube/logs/year_bins/README.md` there.
 - Transparency of the map layers (2026-12-15): one slider under the layer buttons, for every layer and satellite (`S.fade`,
   per cent; `tp=` in the address; 15 % is what the layers had until then). The grey of the pixels without readings fades
   with the layer.

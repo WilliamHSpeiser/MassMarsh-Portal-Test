@@ -108,7 +108,7 @@ def station_mhw(st):
         return None
     import ma_tide_curves as TC
     from scipy.interpolate import CubicSpline
-    t, h = MC.Levels._hourly(MC.TIDE_DIRS, st, 'Prediction'); ok = np.isfinite(h); t, h = t[ok], h[ok]
+    t, h = MC.Levels._hourly(MC.TIDE_DIRS, st, 'Prediction'); ok = np.isfinite(h) & (t >= MC.MSL_T0) & (t < MC.MSL_T1); t, h = t[ok], h[ok]      # the years of the mean sea level, whatever later ones are on disk
     T, H, K = TC.extremes(CubicSpline(t, h), t[0] + 86400, t[-1] - 86400)
     return round(MC.STATIONS[st]['msl'] + float(H[K > 0].mean() - h.mean()), 3)
 

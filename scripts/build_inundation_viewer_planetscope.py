@@ -44,6 +44,14 @@ marsh alone, and a new fit (another rule, new water levels) writes and copies th
                                    ten years and over the long record, with error and class
   c<id>/b<stamp>/years/<a>_<b>.bin the level of every year with its error, what every satellite read on its own, and the lidar surveys,
                                    one file per square of 32 x 32 Landsat pixels (960 m)
+  c<id>/b<stamp>/own.png           the change from PLANETSCOPE ALONE (year_bins.py), on the lattice of level.png: how fast the flooding level of every
+                                   3 m pixel changes against the marsh around, in steps of own.step_m a decade. Red = its error, green = the
+                                   low 8 bits of the rate + own.zero, blue = its high 2 bits, + 4 x class (3 strong, 2 moderate, 1 weak),
+                                   + 16 x number of bins. Class 0 = no rate, and red says why: 1 no flooding level to follow, 2 its readings
+                                   rise too little with the water, 3 too few bins of years
+  c<id>/b<stamp>/own/<a>_<b>.bin   the bins of years behind it, one file per square of 64 x 64 pixels: for every pixel with a rate its place in the
+                                   square, the number of its bins and the height of its line in the middle of the record; for every bin its
+                                   shift, error, middle, first and last year and sensor kind
   c<id>/b<stamp>/entry.json        the marsh's entry of the index, written LAST: a layer folder without it is not complete.
                                    store_key: the fingerprint of what the layers were made from
   c<id>/k<stamp>/c<id>/<block row>_<block col>.bin   the PIXEL SERIES, in the block format of the MassMarsh pixel cubes, read
@@ -55,7 +63,7 @@ marsh alone, and a new fit (another rule, new water levels) writes and copies th
   c<id>/k<stamp>/cube_index.json, cube_meta.json, key.json   the grid, the build stamp and the list of blocks; what the cube
                                    is; key.json is written LAST and carries blocks_key, the fingerprint of the passes of the
                                    store: while it stays the same the blocks are not written again
-The files of water/, years/ and change.bin are "packed" (pack below): uint32 header length, JSON header (arrays: name -> [type,
+The files of water/, years/, own/ and change.bin are "packed" (pack below): uint32 header length, JSON header (arrays: name -> [type,
 shape, start]), then the numbers, little-endian, each array on a multiple of 8 bytes.
 The index is put together from the newest complete layer of every marsh folder and switched last, so the page never sees
 half a build; older layers of a marsh are deleted (--keep N keeps the newest N, default 2) and with them the pixel series no
@@ -92,11 +100,12 @@ PC_DIR = '/home/williamcoast/Desktop/Projects/TidePixelExplorer/planet_cube'
 sys.path.insert(0, PC_DIR)
 import planet_cube as PC        # noqa: E402
 import logs_classes as LC       # noqa: E402
+import steady_rise as SR        # noqa: E402
 PN = PC.PN
 OUT_DEFAULT = PC.LOCAL
 
 NAMES = {3: 'Great Marsh', 5: 'Essex Bay', 48: 'Barnstable Harbor'}      # the page names marshes itself; this is for the reader of the index
-LAYOUT = 5                      # raise it when what a marsh's LAYER folder holds changes: every layer is then built again
+LAYOUT = 7                      # raise it when what a marsh's LAYER folder holds changes: every layer is then built again
 SERIES_LAYOUT = 4               # the same for the pixel series (23 GB: raise it only when the blocks themselves change)
 INDEX = PC.INDEX                # the file the page asks for
 LAG_OFFSET = 60                 # the delay is written as minutes + 60 (255 = none)
@@ -149,6 +158,14 @@ def stack_of(cid, tag):
     return s
 
 
+def own_change_of(d):
+    """the rates of PlanetScope alone (year_bins.py); None where they could not be worked out"""
+    p = f'{d}/year_bins.npz'
+    if not os.path.exists(p):
+        return None
+    z = np.load(p); return {k: z[k] for k in ('rate', 'error', 'cls', 'why', 'base', 'start', 'shift', 'shift_error', 'middle', 'first', 'last', 'kind', 'year0', 'years', 'strong_by_chance', 'moderate_by_chance')}
+
+
 def gauge_of(cid, s):
     """what the marsh gauge says of a marsh (planet_lag.py levels, marsh_change.py years): class and level of every pixel, the water level of every pass at every
     block, the tiles that read them, the yearly levels. None for a marsh it was not run for (planet_lag.state)."""
@@ -161,7 +178,9 @@ def gauge_of(cid, s):
         sys.exit(f'complex {cid}: the marsh gauge was run on other passes or water levels than the last fit, or its last run was cut off; run planet_lag.py update {cid}')
     n = np.load(need[0]); t = np.load(need[1]); arr = {k: n[k] for k in ('level', 'amp', 'edge', 'half', 'r2', 't', 'nab', 'n', 'dry_to', 'dry')}; T = {k: t[k] for k in ('tile_of', 'W', 'own', 'lag', 'order', 'cut')}
     first = T['order'][T['cut'][:-1]]; rc = np.stack([s['row'][first] // TILE, s['col'][first] // TILE], 1).astype(np.int64); assert len(arr['level']) == len(s['row']) and np.array_equal(rc[T['tile_of']], np.stack([s['row'] // TILE, s['col'] // TILE], 1))
-    g = dict(kind=LC.kinds(arr, t['groups'], s['lidar']), level=arr['level'], dry_to=arr['dry_to'], tile_of=T['tile_of'], tiles=rc, W=T['W'], own=T['own'], lag=T['lag'], column=np.where(keep, np.cumsum(keep) - 1, -1), infit=f['good'] & (f['gi'] >= 0),
+    st = np.load(f'{d}/steady.npz'); st = {k: st[k] for k in ('level', 'few')}; main = LC.kinds(arr, t['groups'], s['lidar']); kind, level = LC.with_steady(main, arr['level'], st)      # levels of the main rule, and of the steady rise where that one has none
+    g = dict(kind=kind, level=level, steady=int(((main > LC.HIGHEST - 1) & (kind == 1)).sum()), dry_to=arr['dry_to'], tile_of=T['tile_of'], tiles=rc, W=T['W'], own=T['own'], lag=T['lag'], column=np.where(keep, np.cumsum(keep) - 1, -1), infit=f['good'] & (f['gi'] >= 0),
+             own_change=own_change_of(d),
              gi=np.where(f['good'], f['gi'], -1), fold=f['fold'], groups=f['groups'].astype(str), X=f['X'], O=f['O'], use=f['use'], change=None)
     y, q = f'{d}/change_years.npz', f'{d}/change_points.npz'                          # not there where the change could not be worked out
     if os.path.exists(y) and os.path.exists(q):
@@ -187,7 +206,7 @@ def store_key(s, tag, bkey):
         h.update(np.ascontiguousarray(a).tobytes())
     g = s['gauge']
     if g is not None:
-        for a in [g[k] for k in ('W', 'own', 'column', 'gi', 'fold', 'X', 'O', 'use')] + ([v for part in ('change', 'points') for _, v in sorted(g[part].items())] if g['change'] is not None else []):
+        for a in [g[k] for k in ('W', 'own', 'column', 'gi', 'fold', 'X', 'O', 'use')] + ([v for part in ('change', 'points') for _, v in sorted(g[part].items())] if g['change'] is not None else []) + ([v for _, v in sorted(g['own_change'].items())] if g['own_change'] is not None else []):
             h.update(np.ascontiguousarray(a).tobytes())
         h.update('|'.join(g['groups']).encode())
     h.update('|'.join(s['groups']).encode()); h.update('|'.join(s['item']).encode()); h.update(f"|{s['t_weak']}".encode())
@@ -251,6 +270,38 @@ def layer(cid, s, out):
                 west=round(float(T[2] + c0 * T[0]), 9), north=round(float(T[5] + r0 * T[4]), 9), dlon=float(T[0]), dlat=float(-T[4]),
                 pixels=len(row), counts=dict(strong=n[3], moderate=n[2], weak=n[1], highest=n[LC.HIGHEST], dry=n[LC.DRY], hidden=n[LC.HIDDEN], wet=n[LC.WET], few=n[LC.FEW], unknown=n[LC.UNKNOWN]), dry_to_m=round(float(np.median(s['dry_to'][dry])), 2) if dry.any() else None,
                 gauge=g is not None, passes_all=int(len(infit)), scenes=int(infit.sum()), first=str(s['item'][infit][0])[:8], last=str(s['item'][infit][-1])[:8], highest_water_m=round(hmax, 2), check=check, bytes=os.path.getsize(os.path.join(out, name)))
+
+
+# ---------------------------------------------------------------- the change from PlanetScope alone
+OWN_STEP, OWN_ZERO, OWN_SQUARE = 0.002, 511, 64      # m a decade: step of the rates and errors in own.png; the code of a rate of zero; 3 m pixels along one side of a file of own/
+
+
+def own_image(s, path):
+    """rate, error, class and number of bins of every pixel as the RGB image of the page -> path. Returns the sums the page checks after decoding it."""
+    row, col, o = s['row'], s['col'], s['gauge']['own_change']; r0, r1, c0, c1 = int(row.min()), int(row.max()), int(col.min()), int(col.max()); k = o['cls'].astype(np.int64); on = k > 0
+    rate = np.clip(np.rint(np.nan_to_num(o['rate'].astype(np.float64)) / OWN_STEP), -OWN_ZERO, OWN_ZERO).astype(np.int64) + OWN_ZERO; err = np.clip(np.rint(np.nan_to_num(o['error'].astype(np.float64)) / OWN_STEP), 1, 255).astype(np.int64); bins = np.minimum(np.diff(o['start']), 15)
+    assert np.isfinite(o['rate'][on]).all() and np.isfinite(o['error'][on]).all() and (bins[on] >= 2).all() and (o['why'][~on] >= 1).all() and k.max(initial=0) <= 3
+    im = np.zeros((r1 - r0 + 1, c1 - c0 + 1, 3), np.uint8); im[row - r0, col - c0] = np.stack([np.where(on, err, o['why']), np.where(on, rate & 255, 0), np.where(on, rate >> 8 | k << 2 | bins << 4, 0)], 1).astype(np.uint8); Image.fromarray(im).save(path, optimize=True)
+    back = np.asarray(Image.open(path)); assert back.dtype == np.uint8 and np.array_equal(back, im)
+    return dict(sums=[int(im[:, :, q].astype(np.int64).sum()) for q in range(3)], classes=np.bincount(k, minlength=4).astype(int).tolist())
+
+
+def own_files(cid, s, out):
+    """the rates of PlanetScope alone -> own.png, the bins they rest on -> own/<a>_<b>.bin (row and column of the site grid // OWN_SQUARE)"""
+    o = s['gauge']['own_change']; row, col = s['row'].astype(np.int64), s['col'].astype(np.int64); name = 'own.png'; check = own_image(s, os.path.join(out, name)); y0 = int(o['year0']); have = np.flatnonzero(o['cls'] > 0); total = 0; k, why, nb = o['cls'], o['why'], np.diff(o['start'])
+    key = np.stack([row[have] // OWN_SQUARE, col[have] // OWN_SQUARE], 1); u, inv = np.unique(key, axis=0, return_inverse=True); order = np.lexsort((col[have], row[have], inv.ravel())); have = have[order]; cut = np.r_[0, np.cumsum(np.bincount(inv.ravel(), minlength=len(u)))]
+    mm = lambda v, lo, hi: np.clip(np.rint(v.astype(np.float64) * 1000), lo, hi).astype(np.int64)                                                # noqa: E731
+    shift, error, middle, first, last = mm(o['shift'], -32767, 32767), mm(o['shift_error'], 1, 255), np.rint((o['middle'].astype(np.float64) - y0) * 100).astype(np.int64), o['first'].astype(np.int64) - y0, o['last'].astype(np.int64) - o['first']
+    assert middle.min(initial=0) >= 0 and middle.max(initial=0) < 32768 and first.min(initial=0) >= 0 and max(first.max(initial=0), last.max(initial=0)) <= 15
+    for q, (a, b) in enumerate(u):
+        i = have[cut[q]:cut[q + 1]]; n = nb[i]; at = np.repeat(o['start'][i], n) + np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+        total += pack(os.path.join(out, 'own', f'{a}_{b}.bin'), dict(what='flooding level of every bin of years against the level of the whole record, mm (shift), its error (mm), the middle of its flooded passes (mid: hundredths of a year since year0, + 32768 for the 4-band sensors), its first year since year0 + 16 x '
+                      '(last - first year); px = (row % square) x square + (column % square) of the site grid; n = bins of the pixel; base = height of its line, mm, five years after year0', marsh=cid, year0=y0, square=OWN_SQUARE),
+                      dict(px=('u2', (row[i] % OWN_SQUARE) * OWN_SQUARE + col[i] % OWN_SQUARE), base=('i2', mm(o['base'][i], -32767, 32767)), shift=('i2', shift[at]), mid=('u2', middle[at] + 32768 * (o['kind'][at] == 1)), n=('u1', n), error=('u1', error[at]), years=('u1', first[at] + 16 * last[at])))
+    c = [int((k == j).sum()) for j in range(4)]; sure = k >= 2; on = k > 0
+    return dict(image=name, bytes=os.path.getsize(os.path.join(out, name)), folder='own/', square=OWN_SQUARE, files=len(u), bytes_bins=int(total), step_m=OWN_STEP, zero=OWN_ZERO, year0=y0, last=y0 + int(o['years']) - 1, check=check,
+                counts=dict(strong=c[3], moderate=c[2], weak=c[1], higher=int((sure & (o['rate'] > 0)).sum()), lower=int((sure & (o['rate'] < 0)).sum())), none=dict(level=int((why == 1).sum()), rise=int((why == 2).sum()), bins=int((why == 3).sum())),
+                by_chance=dict(strong=round(float(o['strong_by_chance'])), moderate=round(float(o['moderate_by_chance']))), error_m=round(float(np.median(o['error'][on])), 3) if on.any() else None, bins=int(np.median(nb[on])) if on.any() else None)
 
 
 # ---------------------------------------------------------------- the packed files: the marsh gauge, the change
@@ -331,6 +382,7 @@ def passes(cid, s, out, generated, rule):
         column = g['column']; group, fold = (np.where(column >= 0, a[np.maximum(column, 0)], -1) for a in (g['gi'], g['fold'])); at = {x: i for i, x in enumerate(g['groups'])}
         for k in np.flatnonzero((column < 0) & ok):                                    # no measured level yet: the pass keeps the group of its month and kind, for the plot on the tide tables alone
             group[k] = at.get(f"{s['sensor'][k]} {int(s['month'][k]):02d}", -1)
+    group = np.where(PC.storm_tides(s['H'], s['sec'], ok), -2, group)                  # left out for its water, not for its group: the page says so
     rows = [[days[k], plat[k], sod[k], num(pred[z, k]), num(obs[z, k]), str(s['item'][k]), int(ok[k]), None if not np.isfinite(dep[k]) else int(round(float(dep[k]) * 1000)),
              int(group[k]), str(s['sensor'][k]), int(s['frames'][k]), int(column[k]), int(fold[k])] for k in range(len(plat))]
     doc = dict(sensor='PlanetScope', complex=cid, station=st, generated=generated, day_epoch='1984-01-01', datum='NAVD88', units='m', mhw=R['mhw'], msl=R['msl'],
@@ -345,7 +397,8 @@ def passes(cid, s, out, generated, rule):
                check=dict(usable=int(ok.sum()), in_fit=int(((group >= 0) & ((column >= 0) | (g is None))).sum()), passes=len(rows), ground_m=[PN.REF_LO, PN.REF_HI], limit=PN.CHECK_MAX,
                           note='A pass = one satellite on one UTC day (the frames of its strip merged; item is the first). usable = 1 when ground the tide never reaches '
                                '(lidar 1.9 to 3.0 m) read within 0.10 NDWI of the median of the passes of the same group (planet_cube.fit); ref_dep_milli is that '
-                               'departure x 1000. group: the group of the fit the pass belongs to (index into fit.groups of this file), -1 when the fit leaves it out. '
+                               'departure x 1000. group: the group of the fit the pass belongs to (index into fit.groups of this file), -1 when the fit leaves it out, -2 when it does so because '
+                               'the pass is under a storm tide far above all others (planet_cube.storm_tides). '
                                'water: the column of the pass in the files of water/ (-1: no water level at some delay, not in them). fold: the half of the passes it is in when the level is '
                                'found twice to see whether it repeats.'))
     name = 'passes.json'; json.dump(doc, open(os.path.join(out, name), 'w'), separators=(',', ':'))
@@ -424,9 +477,12 @@ def rule_of(s):
                     note='planet_cube.fit: ' + note + 'pass_correction: the departure of never-flooded ground in the pass (corr_f32 of the pass table) is taken out of every reading of that pass before the fit.')
     season = lambda m: PN.season_of(int(m))                                            # noqa: E731
     return dict(head, min_per_season=0, groups=group_list([f'{season(x.split()[1])} {x}' for x in g['groups']]), kinds=sorted({x.split()[0] for x in g['groups']}, reverse=True), baseline='month', pass_correction=False, weak=dict(t_min=7, rise_min=PC.AMP_MIN),
-                gauge=True, halves_m=0.101, above=list(LC.ABOVE), note='planet_lag.levels: ' + note + 'The water level of a pass is the one of the marsh gauge at the pixel\'s tile, and the offset of the pass there is taken out of the reading first (the files of water/). Classes '
+                gauge=True, halves_m=0.101, above=list(LC.ABOVE), steady=SR.RULE, note='planet_lag.levels: ' + note + 'The water level of a pass is the one of the marsh gauge at the pixel\'s tile, and the offset of the pass there is taken out of the reading first (the files of water/). Classes '
                 '(logs_classes.py): strong = the fit explains r2_min or more AND the two halves of the passes give the level within halves_m of each other; moderate = one of the two (the repeat with t_min or more); weak = t_min alone. '
-                'Fewer than above[1] passes above the level: weak at most; fewer than above[0]: no level, the pixel floods only under the highest tides.')
+                'Fewer than above[1] passes above the level: weak at most; fewer than above[0]: no level, the pixel floods only under the highest tides. '
+                'steady: where this gives no level and the pixel does not read wet at low water, the steady rise (planet_cube/steady_rise.py) is asked. The dry value of a group is its middle reading at water below low_m; a reading counts clip scatters at most; a level '
+                'counts when shares[0] or more (where no level does: shares[1] or more) of the passes with water over tol_m above it, above or more of them, read more than up scatters wetter than dry; the best of those explains evidence scatters squared or more; class weak. '
+                'Where no level counts, but the look highest passes read over look_up scatters wetter than dry (their middle value), the pixel floods only under the highest tides, from about the water of the last of them.')
 
 
 def build_series(cid, s, bkey, root, build, generated):
@@ -453,6 +509,8 @@ def build_marsh(cid, s, key, tag, root, build, generated, series):
         m['water'] = water_files(cid, s, d); print(f"  marsh gauge: {m['water']['files']} files, {m['water']['bytes'] / 1e6:.1f} MB", flush=True)
         if g['change'] is not None:
             m['change'] = change_files(cid, s, d); print(f"  change: maps {m['change']['bytes'] / 1e6:.2f} MB, yearly levels {m['change']['files']} files, {m['change']['bytes_years'] / 1e6:.1f} MB", flush=True)
+        if g['own_change'] is not None:
+            m['own'] = own_files(cid, s, d); o = m['own']; c = o['counts']; print(f"  PlanetScope alone: {c['strong']:,} strong, {c['moderate']:,} moderate, {c['weak']:,} weak, error {100 * o['error_m']:.1f} cm a decade from {o['bins']} bins; {o['image']} {o['bytes'] / 1e6:.2f} MB, bins {o['files']:,} files, {o['bytes_bins'] / 1e6:.0f} MB", flush=True)
     read_back(cid, s, m, d)
     m.update(cube=f'{FOLDER}c{cid}/{build}/', blocks_cube=f'{FOLDER}c{cid}/{kname}/', build=build, built=generated, tile=f'c{cid}', blocks=K['blocks'], block_bytes=K['block_bytes'],
              fingerprint=K['fingerprint'], cube_built=K['cube_built'], series=kname, blocks_key=K['blocks_key'], store_key=key)
@@ -479,7 +537,16 @@ def read_back(cid, s, m, d):
             p = os.path.join(d, 'years', f'{r // SQUARE_30}_{c // SQUARE_30}.bin'); fin = np.isfinite(z['level'][i])
             if fin.any():
                 h2, b = unpack(p); j = int(np.flatnonzero(b['cell'] == r * G['ncol'] + c)[0]); assert np.array_equal(b['level'][j] != -32768, fin) and np.abs(b['level'][j][fin] / 1000 - z['level'][i][fin]).max() <= 0.00051
-    print(f'  read back: 200 pixels\' water levels within {worst:.1e} m of the analysis' + ('; 200 places\' changes and yearly levels equal' if g['change'] is not None else ''), flush=True)
+    if g['own_change'] is not None:
+        o = g['own_change']; im = np.asarray(Image.open(os.path.join(d, 'own.png'))).astype(np.int64)
+        for i in rng.integers(0, len(s['row']), 200):
+            r, c = int(s['row'][i]), int(s['col'][i]); e, lo, hi = im[r - m['row0'], c - m['col0']]; k = hi >> 2 & 3; assert k == o['cls'][i]
+            if not k:
+                assert e == o['why'][i]; continue
+            a, b = o['start'][i:i + 2]; h, z = unpack(os.path.join(d, 'own', f'{r // OWN_SQUARE}_{c // OWN_SQUARE}.bin')); j = int(np.flatnonzero(z['px'] == r % OWN_SQUARE * OWN_SQUARE + c % OWN_SQUARE)[0]); at = int(z['n'][:j].sum()); q = slice(at, at + int(z['n'][j]))
+            assert z['n'][j] == b - a and hi >> 4 == min(b - a, 15) and abs((lo | (hi & 3) << 8) - OWN_ZERO - np.clip(o['rate'][i] / OWN_STEP, -OWN_ZERO, OWN_ZERO)) <= 0.51 and abs(e - o['error'][i] / OWN_STEP) <= 0.51 + (o['error'][i] < OWN_STEP / 2)
+            assert np.abs(z['shift'][q] / 1000 - o['shift'][a:b]).max() < 0.00051 and np.abs(z['error'][q] / 1000 - o['shift_error'][a:b]).max() < 0.00051 and np.abs((z['mid'][q] & 32767) / 100 + h['year0'] - o['middle'][a:b]).max() < 0.0052 and np.array_equal(z['mid'][q] >> 15, o['kind'][a:b]) and np.array_equal(h['year0'] + (z['years'][q].astype(int) & 15), o['first'][a:b]) and np.array_equal(z['years'][q] >> 4, o['last'][a:b] - o['first'][a:b])
+    print(f'  read back: 200 pixels\' water levels within {worst:.1e} m of the analysis' + ('; 200 places\' changes and yearly levels equal' if g['change'] is not None else '') + ('; 200 pixels\' rates and bins equal' if g['own_change'] is not None else ''), flush=True)
 
 
 def prune(root, cid, keep):
@@ -506,7 +573,7 @@ def write_index(root, generated):
                 kinds={'3': 'strong', '2': 'moderate', '1': 'weak', '4': 'floods only under the highest tides', '5': 'no water seen', '6': 'reads wet at most tides', '7': 'too few readings', '8': 'no level', '9': 'ground lies below high water, but its reading does not change'},
                 source='TidePixelExplorer/planet_cube (RESULTS.md section 44)', attribution=ATTRIBUTION, credit=CREDIT,
                 note='every marsh has builds of its own: marshes.<id>.cube is the folder of its layers on the data server, with the level image (image), the pass table (passes, which also holds the rule of the '
-                     'fit), the water levels of the marsh gauge (water) and the change through the years (change); marshes.<id>.blocks_cube is the folder of its pixel series, blocks '
+                     'fit), the water levels of the marsh gauge (water), the change through the years (change) and the change from PlanetScope alone (own); marshes.<id>.blocks_cube is the folder of its pixel series, blocks '
                      '<blocks_cube><tile>/<block row>_<block col>.bin, rows and columns of the site grid (row0, col0 of a marsh: where its image starts on that grid)')
     p = os.path.join(root, INDEX)
     if os.path.exists(p):
