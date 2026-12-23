@@ -357,7 +357,7 @@
   // It belongs to the marsh, whichever satellite is in use. S.span: 'ten' the last ten years, 'long' the long record, 'own' the satellite in use on its own (cm per decade; the layer every other marsh has).
   var SPAN_RANGE = { ten: 5, long: 10 };                          // cm: the ends of the colors
   function changeOf(id) { var M = PLANET && PLANET.marshes ? PLANET.marshes[id] : null; return M && M.change ? M : null; }
-  // PlanetScope alone: how fast the flooding level of every 3 m pixel changes against the marsh around, a straight line through its bins of years (TidePixelExplorer/planet_cube/year_bins.py)
+  // PlanetScope alone: how fast the flooding level of every 3 m pixel changes against ground of the same height, a straight line through all its years at once (TidePixelExplorer/planet_cube/year_bins.py)
   var OWN_RANGE = 15;                                             // cm per decade: the ends of the colors, as for Sentinel-2 alone
   var OWN_WHY = { 1: 'no flooding level to follow', 2: 'its readings rise too little with the water to follow it through the years', 3: 'high-water passes in too few years' };
   function planetOwn() { var M = PLANET && PLANET.marshes ? PLANET.marshes[S.marsh] : null; return M && M.own ? M.own : null; }
@@ -371,12 +371,13 @@
   // the change of the cell at position k of the per-cell table: cm per decade, its uncertainty, its class (1 floods higher, 0 weak, -1 floods lower), its strength, or null
   function trendOf(sd, k) {
     var c = sd.cells; if (!c || !c.trend || c.trend[k] === -32768) return null;
-    if (c.trendClass) return { v: c.trend[k] / 10, sd: c.trendSd[k] / 10, cls: c.trendClass[k] < 2 ? 0 : c.trend[k] > 0 ? 1 : -1, strength: CLASS_WORD[c.trendClass[k]], bins: c.trendBins[k] };      // PlanetScope: the class as the analysis judged it
+    if (c.trendClass) return { v: c.trend[k] / 10, sd: c.trendSd[k] / 10, cls: c.trendClass[k] < 2 ? 0 : c.trend[k] > 0 ? 1 : -1, strength: CLASS_WORD[c.trendClass[k]], bins: c.trendBins[k], over: c.trendSd[k] >= c.sdMost };      // PlanetScope: the class as the analysis judged it
     var v = c.trend[k], g = c.trendSd[k], q = c.trendCls[k];      // the class as the analysis judged it on the unrounded numbers (int8 read as a byte: 255 is -1)
     var cls = q === 255 ? -1 : q === 1 ? 1 : 0;     // strong: beyond three times the uncertainty; moderate: beyond twice; weak: the rest
     return { v: v / 10, sd: g / 10, cls: cls, strength: cls === 0 ? 'weak' : Math.abs(v) > 3 * g ? 'strong' : 'moderate' };
   }
-  function trendText(t) { return t === null ? 'no change worked out' : (t.cls === 0 ? 'weak' : t.strength + ', ' + DIR_WORD[t.cls]) + ': ' + signed(t.v, 1) + ' \u00b1 ' + t.sd.toFixed(1) + ' cm per decade'; }
+  function sdWord(t) { return t.sd.toFixed(1) + (t.over ? ' or more' : ''); }      // the image of the change from PlanetScope alone holds errors up to 51 cm per decade
+  function trendText(t) { return t === null ? 'no change worked out' : (t.cls === 0 ? 'weak' : t.strength + ', ' + DIR_WORD[t.cls]) + ': ' + signed(t.v, 1) + ' \u00b1 ' + sdWord(t) + ' cm per decade'; }
   // a pixel of the weak class: no flooding level under the rule of the run, one under the looser rule (Landsat) or the upturn rule
   function isWeakCell(sd, k) { var c = sd.cells; return !!(c && c.weak && c.weak[k] !== -32768 && (!c.start || c.start[k] === -32768)); }
   // "Show" for the levels as it holds for these tables: everything where there is no weak class (its row is hidden there), strong and moderate where "Strong" alone is not offered
@@ -560,7 +561,7 @@
     var ov = overlayData(cur, kind), O = OVERLAYS[kind]; box.hidden = false; box.innerHTML = '';
     var TI = isTrend(kind) ? trendIdx(cur.key) : null, YR = yearsView() ? CHANGE[S.marsh] : null, ys = YR ? YR.spans[span()] : null;
     box.appendChild(el('div', 'tp-legend-title', yearsView() ? 'Change in flood level against the marsh around' + (ys ? ', ' + yearsWord(ys.early) + ' to ' + yearsWord(ys.late) : '') + (kind === 'trend' ? ' (cm)' : '')
-      : O.title + (ownView() ? ' against the marsh around, PlanetScope alone' : '') + (TI && TI.years ? ', ' + TI.years : '') + (kind === 'trend' ? ' (cm per decade)' : '')));
+      : O.title + (ownView() ? ' against ground of the same height, PlanetScope alone' : '') + (TI && TI.years ? ', ' + TI.years : '') + (kind === 'trend' ? ' (cm per decade)' : '')));
     if (isTrend(kind)) { renderTrendLegend(box, kind, ov); return; }
     if (!ov) { box.appendChild(el('div', 'tp-legend-note', kind === 'delay' && cur.cells ? 'Not shown for this satellite here: a delay is drawn only on pixels with a flooding level, and none is mapped for it.' : 'Not worked out for this satellite here.')); return; }
     if (!ov.count) box.appendChild(el('div', 'tp-legend-note', kind !== 'delay' ? 'No pixel of this marsh has one.'
@@ -791,7 +792,7 @@
           k++;
         }
         if (k !== P0 || sums.some(function (x, i) { return x !== o.check.sums[i]; }) || classes.some(function (x, i) { return x !== o.check.classes[i]; })) throw new Error('its image did not decode to its stored values');
-        Object.keys(t).forEach(function (f) { sd.cells[f] = t[f]; }); ownFailed[id] = ''; shown(); return sd;
+        Object.keys(t).forEach(function (f) { sd.cells[f] = t[f]; }); sd.cells.sdMost = Math.round(255 * mm); ownFailed[id] = ''; shown(); return sd;
       }).catch(function (e) {
         delete sd.ownAsked; ownFailed[id] = 'The change from PlanetScope alone could not be loaded (' + e.message + '). Pick "Change" again to retry.'; shown();
         gone(id, e).then(function (w) { if (w) { ownFailed[id] = w; shown(); } }); throw e;
@@ -1702,8 +1703,8 @@
         : 'No flooding level was found for it over all its passes (the map layer leaves it clear)'));
     var TIc = trendIdx(cur ? cur.key : null), yrs = TIc && TIc.years ? TIc.years : '';
     var alone = changeOf(S.marsh) ? ' from ' + sensor.name + ' alone, against the tide station' : '';
-    if (info.trend && !yearsView()) box.appendChild(el('div', 'tp-small', info.trend.cls === 0 ? 'Change in flood level' + alone + ', ' + yrs + ': weak, no change shown (' + signed(info.trend.v, 1) + ' \u00b1 ' + info.trend.sd.toFixed(1) + ' cm per decade)'
-      : 'Change in flood level' + alone + ', ' + yrs + ': ' + info.trend.strength + ', it ' + (info.trend.cls > 0 ? 'floods higher' : 'floods lower') + ', by ' + Math.abs(info.trend.v).toFixed(1) + ' \u00b1 ' + info.trend.sd.toFixed(1) + ' cm per decade'));
+    if (info.trend && !yearsView()) box.appendChild(el('div', 'tp-small', info.trend.cls === 0 ? 'Change in flood level' + alone + ', ' + yrs + ': weak, no change shown (' + signed(info.trend.v, 1) + ' \u00b1 ' + sdWord(info.trend) + ' cm per decade)'
+      : 'Change in flood level' + alone + ', ' + yrs + ': ' + info.trend.strength + ', it ' + (info.trend.cls > 0 ? 'floods higher' : 'floods lower') + ', by ' + Math.abs(info.trend.v).toFixed(1) + ' \u00b1 ' + sdWord(info.trend) + ' cm per decade'));
     if (view.periods.length) box.appendChild(el('div', 'tp-small', 'Start of flooding fitted on the passes of each period alone: ' + view.periods.map(function (f) {
       var lab = periods()[f.period].label + ' '; if (f.ok) return lab + f.level.toFixed(2) + ' m';
       var why = /^only \d+ pass(es)? above it$/.test(f.why) ? f.why + ', ' + f.need + ' needed' : f.why, has = f.level !== null && f.level !== undefined;
@@ -1864,7 +1865,7 @@
     var wrap = el('div', 'tp-chart-wrap'); wrap.style.height = height + 'px'; var cv = el('canvas'); wrap.appendChild(cv); container.appendChild(wrap);
     if (!isModal) { var ex = el('button', 'tp-chart-expand'); ex.type = 'button'; ex.title = 'Expand chart'; ex.innerHTML = ICON_EXPAND; ex.addEventListener('click', expandYears); wrap.appendChild(ex); $('years-far').textContent = ''; }
     var t = P.t, ink = t.cls ? (t.v > 0 ? OI.vermillion : OI.blue) : '#555', x0 = P.bins[0].x, x1 = P.bins[P.bins.length - 1].x, lo = -10, hi = 10, ds = []; P.bins.forEach(function (b) { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); lo = Math.min(lo, b.y - b.error); hi = Math.max(hi, b.y + b.error); });
-    ds.push({ type: 'line', label: signed(t.v, 1) + ' \u00b1 ' + t.sd.toFixed(1) + ' cm per decade' + (t.cls ? '' : ' (weak)'), data: [x0, x1].map(function (x) { return { x: x, y: P.line(x) }; }), borderColor: ink, backgroundColor: ink, borderWidth: 2.4 * fs, pointRadius: 0, pointHitRadius: 0, fill: false, pointStyle: 'line', order: 2, isLine: true });
+    ds.push({ type: 'line', label: signed(t.v, 1) + ' \u00b1 ' + sdWord(t) + ' cm per decade' + (t.cls ? '' : ' (weak)'), data: [x0, x1].map(function (x) { return { x: x, y: P.line(x) }; }), borderColor: ink, backgroundColor: ink, borderWidth: 2.4 * fs, pointRadius: 0, pointHitRadius: 0, fill: false, pointStyle: 'line', order: 2, isLine: true });
     [['8-band', 'Bin of years, 8-band', '#111', 'circle'], ['4-band', 'Bin of years, 4-band', '#8c8c8c', 'triangle']].forEach(function (r) {
       var data = P.bins.filter(function (b) { return b.kind === r[0]; }); if (data.length) ds.push({ type: 'scatter', label: r[1], data: data, backgroundColor: r[2], borderColor: '#fff', pointBorderWidth: 0.8, pointStyle: r[3], pointRadius: 4 * fs, pointHoverRadius: 6 * fs, order: 1 });
     });
@@ -1874,7 +1875,7 @@
     } };
     cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Flooding level of this pixel in every bin of years');
     container._chart = new Chart(cv, { type: 'scatter', data: { datasets: ds }, plugins: [bars], options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'nearest', intersect: false, axis: 'xy' },
-      plugins: { title: { display: true, text: ['Flooding level of every bin of years (cm)', 'against the marsh around and the level of its whole record'], font: { size: 12 * fs }, color: '#222' },
+      plugins: { title: { display: true, text: ['Flooding level of every bin of years (cm)', 'against ground of the same height', 'and the level of its whole record'], font: { size: 12 * fs }, color: '#222' },
         legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 7 * fs, boxHeight: 7 * fs, padding: 7 * fs, font: { size: 10.5 * fs }, color: '#333' } },
         tooltip: { usePointStyle: true, titleFont: { size: 12 * fs }, bodyFont: { size: 12 * fs }, filter: function (item) { return !item.dataset.isLine; },
           callbacks: { title: function (items) { var b = items.length ? items[0].raw : null; return b ? (b.first === b.last ? String(b.first) : b.first + ' to ' + b.last) + ', ' + b.kind : ''; }, label: function (c) { return signed(c.raw.y, 1) + ' \u00b1 ' + c.raw.error.toFixed(1) + ' cm'; } } }, zoom: zoomOptions() },
@@ -1943,7 +1944,7 @@
   function yearsCSV() {
     if (yearsPlace && yearsPlace.own) {
       var W = yearsPlace, lines = [['first_year', 'last_year', 'middle_of_its_flooded_passes', 'sensors', 'level_cm_against_the_whole_record', 'error_cm', 'line_cm', 'pixel_lat', 'pixel_lon', 'rate_cm_per_decade', 'rate_error', 'class']];
-      W.bins.forEach(function (b) { lines.push([b.first, b.last, b.x.toFixed(2), b.kind, b.y.toFixed(1), b.error.toFixed(1), W.line(b.x).toFixed(1), W.lat.toFixed(6), W.lon.toFixed(6), W.t.v.toFixed(1), W.t.sd.toFixed(1), W.t.strength]); });
+      W.bins.forEach(function (b) { lines.push([b.first, b.last, b.x.toFixed(2), b.kind, b.y.toFixed(1), b.error.toFixed(1), W.line(b.x).toFixed(1), W.lat.toFixed(6), W.lon.toFixed(6), W.t.v.toFixed(1), (W.t.over ? '>=' : '') + W.t.sd.toFixed(1), W.t.strength]); });
       downloadBlob(yearsStem() + '.csv', new Blob([lines.map(function (r) { return r.join(','); }).join('\n') + '\n'], { type: 'text/csv;charset=utf-8' })); return;
     }
     if (!yearsPlace) return; var P = yearsPlace, keys = P.sq.sats.map(function (s) { return s.key; }), f = function (v) { return v === null ? '' : v.toFixed(1); };
@@ -2058,7 +2059,7 @@
         : gauged ? 'Color: how long after the tide station the water gets to this stretch of marsh, from the marsh gauge (PlanetScope, Sentinel-2 and Landsat together, pooled over about 500 m). Only pixels that were seen to flood are colored: those with a flooding level, strong to weak, and those that flood only under the highest tides.'
         : 'Color: how long the tide takes to reach this stretch of marsh, worked out from the pixels within about 1 km that flood often. Only pixels with a flooding level, strong or weak, are colored: where none was found, no delay can be detected either. The plot of a pixel uses the delay of its stretch of marsh unless you pick another.')
         : yearsView() ? 'Color: how much the flooding level of a 30 m place moved against the rest of the marsh, from Landsat, Sentinel-2 and PlanetScope together. Strong: beyond three times its error, and beyond twice whichever satellite is left out; moderate: beyond twice, and beyond once whichever is left out; weak: the rest. Click a place for its level in every year.'
-        : ownView() ? 'Color: how fast the flooding level of a 3 m pixel changes against the rest of the marsh, from PlanetScope alone: a straight line through its years (half of the pixels have ' + planetOwn().bins + ' bins of years or more and an error of ' + (100 * planetOwn().error_m).toFixed(1) + ' cm per decade or less). Strong: at most one in ten of its like is chance; moderate: at most one in three; weak: the rest. Click a pixel for its years. ' + PLANET.attribution
+        : ownView() ? 'Color: how fast the flooding level of a 3 m pixel changes against ground of the same height, from PlanetScope alone: a straight line through its years (half of the pixels have ' + planetOwn().bins + ' bins of years or more and an error of ' + (100 * planetOwn().error_m).toFixed(1) + ' cm per decade or less). Strong and moderate pixels lie in patches of ten or more that change the same way. Strong: at most one in ten of its like is chance; moderate: at most one in three; weak: the rest. Click a pixel for its years. ' + PLANET.attribution
         : isTrend(S.overlay) ? (cur && !(cur.cells && cur.cells.trend) ? (!PERIODS_OF[cur.key] ? 'The change is worked out from Landsat (1984 to 2026) and Sentinel-2 (2015 to 2026). Switch to one of them to see it.' : 'The change is not worked out for ' + sname + ' in this marsh: too few of its pixels follow the tide.')
           : S.overlay === 'dir' ? 'Color: the change in flood level of a pixel, ' + sname + ', ' + yrsT + '. Orange-red: floods higher (it takes a higher tide to flood it: accretion does that, and so do plants growing taller or denser). Blue: floods lower. Gray: weak, no change shown. ' +
             'Higher or lower means beyond twice the pixel\'s own uncertainty; about ' + chance + ' in 100 pixels would be marked by chance alone. It is worked out inside each satellite on its own, so a difference between satellites cannot make it. ' + showNote
@@ -2466,15 +2467,21 @@
     'satellite looks at a different place. A click plots the level of every year with its error, what each satellite read ',
     'on its own, and the height of the ground in the lidar surveys. The dots of each satellite and the lidar of 2021 are set on ',
     'the line: only their ups and downs count.</p> ',
-    '<p><b>Change, PlanetScope alone.</b> In the same six marshes, for every 3 m pixel: the flooding level of every bin of years (a ',
-    'year on its own wherever it has enough high-water passes) and a straight line through the bins, in cm per decade against the ',
-    'marsh around. Every season has its own rise, because grass standing in the water hides it in summer. The images lie up to ',
+    '<p><b>Change, PlanetScope alone.</b> In the same six marshes, for every 3 m pixel: a straight line through ',
+    'the flooding levels of all years from 2016 to 2026 at once, in cm per decade against ground of the same height in the same marsh. The plot shows the years ',
+    'behind it, a year on its own wherever it has enough high-water passes; the years since 2021 hold most of the images and ',
+    'about three quarters of the weight. A mark is a patch: ten pixels or more that touch each other and change the same way. ',
+    'Strong: at most one in ten of its like is chance; moderate: at most one in three. On the marsh platform no change stands out from chance: all marks are patches of lower ground. Every season has its own rise, because grass standing in the water hides it in summer. The images lie up to ',
     '2 m beside each other; each reading is moved to where the mean of all images lies, and on a creek bank the error includes ',
     'what a sideways move of 0.4 m in ten years would make. Where many pixels of a 30 m place are strong or moderate, Sentinel-2 ',
-    'on its own finds the same direction at 3 of 4 places and about half the rate: trust the direction more than the number. ',
+    'on its own finds the same direction at 2 of 3 places and about half the rate: trust the direction more than the number. ',
+    'New images can move a pixel near a limit into another class: with the images of November 2026 added, about 90 % of the ',
+    'strong or moderate pixels stayed so, practically all in the same direction. ',
     'It is mostly not ground building up or wearing away. Between the lidar surveys of 2014 and 2021 the ground moved by more ',
-    'than 10 cm at 43 % of the strong pixels (the same way at 79 % of those), at 21 % of the moderate ones (61 %) and at 10 % of ',
-    'the weak ones; elsewhere plants that grew denser or died back, or water that drains differently, are more likely.</p> ',
+    'than 10 cm at 43 % of the strong pixels (the same way at 68 % of those), at 18 % of the moderate ones (61 %) and at 10 % of ',
+    'the weak ones. Plants and drainage explain more of it: at 3 of 4 marked places Sentinel-2, looking at the marsh without ',
+    'water on it, shows denser plants or drier ground than in 2021 where it floods higher, barer or wetter ground where it ',
+    'floods lower. PlanetScope sees plants more than the other two satellites do, because it has no short-wave infrared band.</p> ',
     '<p><b>Change, one satellite alone.</b> The layer of every other marsh, and of these six under "Landsat alone" and ',
     '"Sentinel-2 alone". For every Landsat or Sentinel-2 pixel that follows the tide, the tool works out the change in the ',
     'water level at which it floods, in cm per decade: Landsat over 1984 to 2026, Sentinel-2 over 2015 to 2026 (October ',

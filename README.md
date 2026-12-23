@@ -352,12 +352,15 @@ William asked for the move and the name on 2026-12-08. The tables and the series
 - PlanetScope alone (2026-12-22; complexes 1 to 6; William: "a change product for planet scope at the planet scope resolution
   that works the same way as our "sentinel 2 alone" or "landsat alone" product where you find the most amount of binning years
   possible"): under "Change", with PlanetScope in use, the rate at which the flooding level of every 3 m pixel changes, in cm per
-  decade against the marsh around (`ownView`, `ownData`, `loadOwn`). The curve of the pixel is held and slid along the water axis year
-  by year; a year is a bin of its own as soon as its error is 10 cm or less, otherwise it is joined with the next; a line
-  through the bins gives the rate. A click plots the bins with their errors. Every canopy season has a rise of its own (low marsh
+  decade against ground of the same height in the same marsh (`ownView`, `ownData`, `loadOwn`). The curve of the pixel is held and slid along the water axis year
+  by year, and one straight line through all years at once gives the rate (since 2026-12-23; until then the line ran through bins of
+  years, whose borders a few new passes could draw anew). A click plots the years behind it with their errors: a year is a bin of its
+  own as soon as its error is 10 cm or less, otherwise it is joined with the next. Every canopy season has a rise of its own (low marsh
   reads the same water wetter in March than in August), and every pass is moved to the mean image position first (images lie up
-  to 2 m beside each other, which had colored opposite creek banks in opposite colors). Strong and moderate are set for every step of
-  height so that whole months dealt out at random would give few of them; the legend says how many. Data: `own.png` and `own/` of the layer folder,
+  to 2 m beside each other, which had colored opposite creek banks in opposite colors). A mark is a patch: ten pixels
+  or more that touch and change the same way, as large as it takes for at most one in ten (strong) or one in three (moderate) of its
+  like to be chance, counted with whole months dealt out at random; the legend says how many. (Until 2026-12-23 every pixel was
+  classed by itself, and 22 new passes left only 45 % of the strong or moderate ones in their class; now 89 %.) Data: `own.png` and `own/` of the layer folder,
   from `TidePixelExplorer/planet_cube/year_bins.py`; its checks: `planet_cube/logs/year_bins/README.md` there.
 - Transparency of the map layers (2026-12-15): one slider under the layer buttons, for every layer and satellite (`S.fade`,
   per cent; `tp=` in the address; 15 % is what the layers had until then). The grey of the pixels without readings fades
