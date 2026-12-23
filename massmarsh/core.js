@@ -13,7 +13,8 @@
  *               ma_unit_pools.json, ma_unit_ditches.json, ma_unit_tidal.json, ma_unit_vegfrac.json,
  *               series/complexes/<cx>.json and series/units/<cx>.json (mean index series per complex / unit from the cube)
  *   data/raster-viewer/rasters.json + <key>.tif (precomputed slope rasters)
- * Data (MassMarsh web servers): pixel_cube/, imagery/, lidar/, vegfrac/
+ * Data (MassMarsh web servers): pixel_cube_native/ (Landsat, native pixel lattice, since 2026-12-23; the Tide tool keeps its own
+ * reader of the tile-grid pixel_cube/), pixel_cube_s2/, imagery/, lidar/, vegfrac/
  */
 window.MM = (function () {
   'use strict';
@@ -40,10 +41,14 @@ window.MM = (function () {
     uvvr: 'Vegetated fraction / UVVR: Ganju, N.K., Couvillion, B.R., Defne, Z., and Ackerman, K.V. (2022). Development and application of Landsat-based wetland vegetation cover and unvegetated-vegetated marsh ratio (UVVR) for the conterminous United States. Estuaries and Coasts, 45, 1861-1878.'
   };
   proj4.defs('EPSG:32619', '+proj=utm +zone=19 +datum=WGS84 +units=m +no_defs');
-  // pixel-series cubes on the MassMarsh servers, one per sensor: same 30 km tiles and 8 x 8 blocks, different grids
+  // pixel-series cubes on the MassMarsh servers, one per sensor: same 30 km tiles and 8 x 8 blocks, different grids.
+  // Landsat (2026-12-23): the native-lattice cube pixel_cube_native/, where pixel (R, C) of tile z19_x<xi>_y<yi> is centred at
+  // (xi*30000 + 30 C, (yi+1)*30000 - 30 R), the USGS Landsat pixel (the tile-grid cube pixel_cube/ sat 15 m off it in each axis,
+  // Landsat_Tile_Offset_Check). shift: what the tile-grid formulas add to a true UTM position ((+15, -15) m for the native cube);
+  // grid masks for that resolution are laid on the same lattice (latticeEdge).
   var CUBES = {
-    'Landsat': { dir: 'pixel_cube/', res: 30, npix: 1000, code: 'LS' },
-    'Sentinel-2': { dir: 'pixel_cube_s2/', res: 20, npix: 1500, code: 'S2' }
+    'Landsat': { dir: 'pixel_cube_native/', res: 30, npix: 1000, code: 'LS', shift: [15, -15] },
+    'Sentinel-2': { dir: 'pixel_cube_s2/', res: 20, npix: 1500, code: 'S2', shift: [0, 0] }
   };
   // stored per-pool slope datasets (property names in data/pool-viewer/ma_pools.geojson) and how their series are plotted
   var POOL_DS = {
@@ -1344,7 +1349,9 @@ window.MM = (function () {
 
   // ---------- pixel-series cubes (MassMarsh servers): one per sensor, same block layout, different grids ----------
   var MAX_BLOCKS = 600;
-  function cube(sensor) { var k = CUBES[sensor || S.opts.satellite] ? (sensor || S.opts.satellite) : 'Landsat'; var c = CUBES[k]; return { key: k, dir: c.dir, res: c.res, npix: c.npix, code: c.code, index: S.cubes[k] || {} }; }
+  function cube(sensor) { var k = CUBES[sensor || S.opts.satellite] ? (sensor || S.opts.satellite) : 'Landsat'; var c = CUBES[k]; return { key: k, dir: c.dir, res: c.res, npix: c.npix, code: c.code, shift: c.shift || [0, 0], index: S.cubes[k] || {} }; }
+  // grid-mask cell edges for a resolution: (-shift) of the cube with that resolution, so mask cells are centred on its pixels
+  function latticeEdge(res) { for (var k in CUBES) if (CUBES[k].res === res && CUBES[k].shift) return [-CUBES[k].shift[0], -CUBES[k].shift[1]]; return [0, 0]; }
   function cubeReady() { return serverReady.then(function () { return S.cubeIndex; }); }
   function cubeAvailable(sensor) { var idx = cube(sensor).index; return !!(idx && Object.keys(idx).length); }
   function pkey(row, col) { return row * 4096 + col; }                  // block pixel lookup key (tiles are at most 3000 px wide)
@@ -1363,8 +1370,8 @@ window.MM = (function () {
     }).catch(function (e) { delete S.blockCache[ck]; throw e; });
     p._t = Date.now(); S.blockCache[ck] = p; return p;
   }
-  function cubeLocateUtm(E, N, sensor) {
-    var res = cube(sensor).res; var xi = Math.floor(E / 30000), yi = Math.floor(N / 30000); var col = Math.floor((E - xi * 30000) / res), row = Math.floor(((yi + 1) * 30000 - N) / res);
+  function cubeLocateUtm(E, N, sensor) {                      // true UTM position -> the cube pixel whose footprint holds it
+    var c = cube(sensor), res = c.res; E += c.shift[0]; N += c.shift[1]; var xi = Math.floor(E / 30000), yi = Math.floor(N / 30000); var col = Math.floor((E - xi * 30000) / res), row = Math.floor(((yi + 1) * 30000 - N) / res);
     var tile = 'z19_x' + xi + '_y' + yi; return { tile: tile, row: row, col: col, block: tile + '/' + Math.floor(row / 8) + '_' + Math.floor(col / 8), res: res };
   }
   function cubeLocate(lon, lat, sensor) { var p = toUtm(lon, lat); return cubeLocateUtm(p[0], p[1], sensor); }
@@ -1400,11 +1407,11 @@ window.MM = (function () {
   }
   // grid mask of the selection (or any lon/lat polygon set) on a cube's UTM-19 grid (res m, default: the active sensor's): canvas rasterisation, pixel-centre rule
   function gridMask(polys, clip, res) {
-    res = res || cube().res;
+    res = res || cube().res; var ed = latticeEdge(res), ex = ed[0], ey = ed[1];   // cell edges at ex + k res (E), ey + k res (N)
     var pts = []; polys.forEach(function (rings) { rings.forEach(function (r) { r.forEach(function (c) { pts.push(c); }); }); });
     var b = bboxOf(polys); var c1 = toUtm(b[0], b[1]), c2 = toUtm(b[2], b[3]), c3 = toUtm(b[0], b[3]), c4 = toUtm(b[2], b[1]);
-    var E0 = Math.floor(Math.min(c1[0], c2[0], c3[0], c4[0]) / res) * res - res, E1 = Math.ceil(Math.max(c1[0], c2[0], c3[0], c4[0]) / res) * res + res;
-    var N0 = Math.floor(Math.min(c1[1], c2[1], c3[1], c4[1]) / res) * res - res, N1 = Math.ceil(Math.max(c1[1], c2[1], c3[1], c4[1]) / res) * res + res;
+    var E0 = Math.floor((Math.min(c1[0], c2[0], c3[0], c4[0]) - ex) / res) * res - res + ex, E1 = Math.ceil((Math.max(c1[0], c2[0], c3[0], c4[0]) - ex) / res) * res + res + ex;
+    var N0 = Math.floor((Math.min(c1[1], c2[1], c3[1], c4[1]) - ey) / res) * res - res + ey, N1 = Math.ceil((Math.max(c1[1], c2[1], c3[1], c4[1]) - ey) / res) * res + res + ey;
     var W = Math.round((E1 - E0) / res), H = Math.round((N1 - N0) / res); if (W * H > 25e6) throw new Error('Selection too large (' + W + ' x ' + H + ' px)');
     var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var ctx = cv.getContext('2d', { willReadFrequently: true });
     function paint(polySet) {
@@ -1422,10 +1429,10 @@ window.MM = (function () {
     return { E0: E0, N1: N1, W: W, H: H, res: res, mask: mask, inside: function (E, N) { var x = Math.floor((E - E0) / res), y = Math.floor((N1 - N) / res); return x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x] === 1; } };
   }
   // cube pixels inside a grid mask: {block: [{row, col, E, N}]} and the count (the mask grid must match the sensor's cube grid)
-  function cubePixelsInMask(gm, sensor) {
+  function cubePixelsInMask(gm, sensor) {                    // E, N of each pixel: its true centre (the tile corner moved by -shift)
     var c = cube(sensor); var idx = c.index; var res = gm.res || c.res; var B = 8 * res; var byBlock = {}, n = 0;
     Object.keys(idx).forEach(function (tile) {
-      var xi = parseInt(tile.split('_x')[1], 10), yi = parseInt(tile.split('_y')[1], 10); var tx0 = xi * 30000, ty1 = (yi + 1) * 30000;
+      var xi = parseInt(tile.split('_x')[1], 10), yi = parseInt(tile.split('_y')[1], 10); var tx0 = xi * 30000 - c.shift[0], ty1 = (yi + 1) * 30000 - c.shift[1];
       if (tx0 > gm.E0 + gm.W * res || tx0 + 30000 < gm.E0 || ty1 < gm.N1 - gm.H * res || ty1 - 30000 > gm.N1) return;
       (idx[tile].blocks || []).forEach(function (bb) {
         var by = bb[0], bx = bb[1]; var bE = tx0 + bx * B, bN = ty1 - by * B;
